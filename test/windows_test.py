@@ -29,7 +29,11 @@ if "--target" in sys.argv:                        # نافذة تسجل اللي
     box.bind("<MouseWheel>", lambda e: got.update(wheel=got["wheel"] + e.delta))
 
     def save():
-        Path("target.json").write_text(json.dumps({**got, "text": box.get("1.0", "end-1c")}), encoding="utf-8")
+        Path("target.part").write_text(json.dumps({**got, "text": box.get("1.0", "end-1c")}), encoding="utf-8")
+        try:
+            os.replace("target.part", "target.json")
+        except PermissionError:                   # الاختبار بيقرا الملف في نفس اللحظة، المرة الجاية
+            pass
         root.after(200, save)
     save()
     root.mainloop()
