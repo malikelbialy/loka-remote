@@ -23,6 +23,14 @@ jobs:
       - name: end to end
         shell: cmd
         run: agent\venv\Scripts\python.exe test\windows_test.py
+      - name: restart.bat replaces the running copy
+        shell: pwsh
+        run: |
+          $port = { (Get-NetTCPConnection -LocalPort 47930 -State Listen).OwningProcess }
+          Start-Process agent\venv\Scripts\pythonw.exe agent.py -WorkingDirectory agent; Start-Sleep 6; $old = & $port
+          cmd /c agent\restart.bat; Start-Sleep 8; $new = & $port
+          "old $old new $new"; if (-not $new -or $old -eq $new) { exit 1 }
+          (Invoke-WebRequest http://127.0.0.1:47930/ping).Content
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: seen, path: "seen*.png" }

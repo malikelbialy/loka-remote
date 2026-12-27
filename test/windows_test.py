@@ -125,6 +125,17 @@ async def main():
             await send(t="launch", id=launch["id"])
             await asyncio.sleep(6)
             screen.save("seen-launch.png")
+            await send(t="display", on=False)
+            await asyncio.sleep(1)
+            assert notes["display"]["on"] is False
+            await send(t="display", on=True)
+            await send(t="shutdown", on=True)     # shutdown حقيقي، وبنلغيه على طول
+            await asyncio.sleep(1.5)
+            assert notes["shutdown"] == {"t": "shutdown", "on": True, "ok": True, "seconds": 10}, notes["shutdown"]
+            await send(t="shutdown", on=False)
+            await asyncio.sleep(1.5)
+            print("shutdown started and cancelled", notes["shutdown"])
+            assert notes["shutdown"]["on"] is False and notes["shutdown"]["ok"], notes["shutdown"]
             listening.cancel()
     print("ALL OK")
 

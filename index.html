@@ -15,7 +15,7 @@
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Loka Remote</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -33,6 +33,7 @@
   <symbol id="i-quiet" viewBox="0 0 24 24"><path d="M4 9.500v5h4l5 4v-13l-5 4zM17 12h4"/></symbol>
   <symbol id="i-loud" viewBox="0 0 24 24"><path d="M4 9.500v5h4l5 4v-13l-5 4zM17 12h4M19 10v4"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h4l5 4v-13l-5 4zM17 10l4 4M21 10l-4 4"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M7 6.500a8 8 0 1 0 10 0"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M4 6l8 6-8 6zM16 6v12M20 6v12"/></symbol>
 </svg>
 
@@ -109,7 +110,7 @@
       <button class="key" data-combo="Win+d"><svg><use href="#i-desk"/></svg><span>Desktop</span></button>
       <button class="key coral" data-combo="VolumeDown"><svg><use href="#i-quiet"/></svg><span>Quieter</span></button>
       <button class="key coral" data-combo="VolumeUp"><svg><use href="#i-loud"/></svg><span>Louder</span></button>
-      <button class="key coral" data-combo="Play"><svg><use href="#i-play"/></svg><span>Play</span></button>
+      <button id="b-power" class="key pink"><svg><use href="#i-power"/></svg><span>Power</span></button>
       <button id="b-more" class="key"><svg><use href="#i-more"/></svg><span>More</span></button>
     </div>
   </div>
@@ -153,16 +154,35 @@
     <button class="key" data-combo="Ctrl+a">Select all</button>
     <button class="key" data-combo="Win+Tab">All windows</button>
     <button class="key" data-combo="Mute">Mute</button>
+    <button class="key" data-combo="Play">Play / pause</button>
     <button class="key coral" data-combo="Alt+F4">Close app</button>
     <button id="next-monitor" class="key blue" hidden>Other screen</button>
   </div>
   <button id="show-guide" class="row">How to use it</button>
-  <button id="lock" class="row">Lock Windows</button>
-  <p id="lock-note" class="note" hidden>You can't unlock it from your phone. Someone has to type the password on the laptop. Tap again to lock.</p>
+  <button id="show-power" class="row">Power</button>
   <button id="forget" class="row">Disconnect and forget this laptop</button>
   <p class="note" id="stats"></p>
 </dialog>
 
-<script src="app.js?v=2" type="module"></script>
+<dialog id="power" aria-labelledby="power-title">
+  <header><h2 id="power-title">Power</h2><button class="link" data-close>Close</button></header>
+  <div class="pair-keys">
+    <button id="display-off" class="key">Screen off</button>
+    <button id="display-on" class="key green">Screen on</button>
+  </div>
+  <p class="note">The laptop keeps running with its screen dark, so you can come back any time.</p>
+  <button id="shutdown" class="key coral wide">Shut down</button>
+  <p id="shutdown-note" class="note" hidden>Unsaved work will be lost, and you can't turn it back on from your phone. Tap again to shut down.</p>
+  <button id="lock" class="row">Lock Windows</button>
+  <p id="lock-note" class="note" hidden>You can't unlock it from your phone. Someone has to type the password on the laptop. Tap again to lock.</p>
+</dialog>
+
+<dialog id="countdown" aria-labelledby="countdown-title">
+  <h2 id="countdown-title" role="status"></h2>
+  <p>Unsaved work on the laptop will be lost.</p>
+  <button id="cancel-shutdown" class="key ink wide">Keep it on</button>
+</dialog>
+
+<script src="app.js?v=3" type="module"></script>
 </body>
 </html>

@@ -51,7 +51,7 @@ async function findLaptop() {
 
 // ---------- الاتصال ----------
 
-let link = null, attempt = 0, wanted = false;
+let link = null, attempt = 0, wanted = false, turningOff = false;
 
 class Link {
   constructor(url, on) {
@@ -105,6 +105,7 @@ function waiting(title, detail, stopped = false) {
   $('wait-title').textContent = title;
   $('wait-text').textContent = detail;
   $('retry').hidden = !stopped;
+  $('retry').textContent = 'Try again';
   $('checks').hidden = true;
   $('wait').dataset.state = stopped ? 'trouble' : 'search';
   show('wait');
@@ -150,12 +151,21 @@ const openLink = (url, mine) => new Promise((done) => {
       done(false);
       if (!wasReady || mine !== attempt) return;
       link = null;
+      if (turningOff) return laptopOff();
       if (code === 4002) return waiting('Another phone took over', 'Only one phone can control the laptop at a time.', true);
       if (code === 4003) return waiting('Disconnected from the laptop', 'Someone at the laptop ended this session.', true);
       if (!document.hidden) connect();
     },
   });
 });
+
+function laptopOff() {
+  attempt++;
+  turningOff = false;
+  waiting('Your laptop is off', 'To use it again, press its power button and sign in to Windows. Then connect from here.', true);
+  $('wait').dataset.state = 'off';
+  $('retry').textContent = 'Connect';
+}
 
 document.addEventListener('visibilitychange', () => {
   if (!wanted || !key) return;
@@ -485,9 +495,9 @@ $('search-form').onsubmit = (e) => {
   notice('Opening it in the browser', 1800);
 };
 
-$('b-more').onclick = $('b-rail-more').onclick = () => { $('lock-note').hidden = true; $('more').showModal(); };
+$('b-more').onclick = $('b-rail-more').onclick = () => $('more').showModal();
 document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
-document.querySelectorAll('dialog').forEach((d) => { d.onclick = (e) => { if (e.target === d && e.clientY < d.getBoundingClientRect().top) d.close(); }; });
+document.querySelectorAll('dialog').forEach((d) => { d.onclick = (e) => { if (d.id !== 'countdown' && e.target === d && e.clientY < d.getBoundingClientRect().top) d.close(); }; });
 document.querySelectorAll('[name=mode]').forEach((r) => {
   r.checked = r.value === settings.get('mode', 'auto');
   r.onchange = () => { settings.set('mode', r.value); send({ t: 'mode', m: r.value }); };
@@ -497,10 +507,40 @@ document.querySelectorAll('[data-combo]').forEach((b) => {
 });
 let monitor = 0;
 $('next-monitor').onclick = () => { send({ t: 'monitor', i: monitor + 1 }); view.zoom = 1; $('more').close(); };
+const openPower = () => {
+  $('more').close();
+  $('lock-note').hidden = $('shutdown-note').hidden = true;
+  $('power').showModal();
+};
+$('b-power').onclick = $('show-power').onclick = openPower;
+for (const on of [true, false]) $(on ? 'display-on' : 'display-off').onclick = () => { send({ t: 'display', on }); $('power').close(); };
+$('shutdown').onclick = () => {
+  if ($('shutdown-note').hidden) { $('shutdown-note').hidden = false; return; }
+  send({ t: 'shutdown', on: true });
+  $('power').close();
+};
+let countdownTimer;
+function countdown(seconds) {
+  clearInterval(countdownTimer);
+  const end = performance.now() + seconds * 1000;
+  const tick = () => {
+    const left = Math.ceil((end - performance.now()) / 1000);
+    if (left > 0) { $('countdown-title').textContent = `Shutting down in ${left}`; return; }
+    clearInterval(countdownTimer);
+    $('countdown-title').textContent = 'Shutting down';
+    $('cancel-shutdown').hidden = true;
+  };
+  $('cancel-shutdown').hidden = false;
+  tick();
+  countdownTimer = setInterval(tick, 250);
+  if (!$('countdown').open) $('countdown').showModal();
+}
+$('countdown').oncancel = (e) => e.preventDefault();
+$('cancel-shutdown').onclick = () => send({ t: 'shutdown', on: false });
 $('lock').onclick = () => {
   if ($('lock-note').hidden) { $('lock-note').hidden = false; return; }
   send({ t: 'lock' });
-  $('more').close();
+  $('power').close();
 };
 
 async function forget() {
@@ -529,7 +569,7 @@ function live() {
   show('live');
   document.title = 'My laptop';
   view.zoom = 1;
-  locked = false;
+  locked = turningOff = false;
   notice('');
   link.send({ t: 'mode', m: settings.get('mode', 'auto') });
   if (!apps) link.send({ t: 'apps' });
@@ -542,6 +582,15 @@ function receive(m) {
   if (m.t === 'cursor') $('pointer').hidden = m.at.some((n) => n < 0 || n > 1);
   if (m.t === 'pong') delay = Math.round(performance.now() - m.at);
   if (m.t === 'locked') { locked = m.on; notice(m.on ? LOCKED : ''); }
+  if (m.t === 'ready') $('b-power').disabled = $('show-power').disabled = !m.power;
+  if (m.t === 'display') notice(m.on ? '' : 'The laptop screen is off. Touch anywhere to turn it on.');
+  if (m.t === 'shutdown') {
+    turningOff = m.on && m.ok;
+    if (turningOff) countdown(m.seconds);
+    else if (m.on) notice("Windows didn't accept the shutdown. Try again.", 3500);
+    else if (m.ok) { clearInterval(countdownTimer); $('countdown').close(); notice('The laptop stays on', 2000); }
+    else turningOff = true;                      // الإلغاء اتأخر والجهاز بيقفل فعلا
+  }
   if (m.t === 'apps') { apps = m.list.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name)); quickApps(); if ($('apps').open) listApps(); }
 }
 

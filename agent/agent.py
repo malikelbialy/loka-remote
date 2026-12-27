@@ -42,6 +42,7 @@ NO_WINDOW = 0x08000000 if WINDOWS else 0
 
 HELLO_TIMEOUT = 10
 MAX_WAITING = 4          # اتصالات لسه ما أثبتتش إن معاها المفتاح
+SHUTDOWN_DELAY = 10      # ثواني يقدر يتراجع فيها
 IDLE_LIMIT = 45          # ثواني من غير أي رسالة من الموبايل = الاتصال مات
 TILE = 64
 MAX_RECTS = 16
@@ -190,6 +191,16 @@ class WindowsInput:
     def lock(self):
         self.user32.LockWorkStation()
 
+    def display(self, on):
+        if on:
+            self._send([self._mouse(0x0001, dx=1), self._mouse(0x0001, dx=-1)])
+        else:
+            self.user32.PostMessageW(ctypes.c_void_p(0xFFFF), 0x0112, ctypes.c_size_t(0xF170), ctypes.c_ssize_t(2))
+
+    def shutdown(self, start):
+        options = ["/s", "/t", str(SHUTDOWN_DELAY)] if start else ["/a"]
+        return subprocess.run(["shutdown", *options], creationflags=NO_WINDOW).returncode == 0
+
     def stay_awake(self, screen_on):
         # النظام ما ينامش طول ما البرنامج شغال، والشاشة تفضل منورة وانت متصل بس
         self.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000000 | 1 | (2 if screen_on else 0)))
@@ -226,6 +237,10 @@ class RecordingInput:
 
     def stay_awake(self, screen_on):
         pass
+
+    def shutdown(self, start):
+        self.calls.append(["shutdown", start])
+        return True
 
     def apps(self):
         return [{"name": n, "id": n} for n in ("Claude", "Google Chrome", "File Explorer", "Steam", "Discord")]
@@ -315,7 +330,7 @@ class Session:
         self.wake = asyncio.Event()
         self.previous = None
         self.held_buttons, self.held_keys = set(), set()
-        self.paused = False
+        self.paused = self.display_off = False
         self.blurry = False
 
     async def send(self, data):
@@ -327,7 +342,7 @@ class Session:
 
     async def start(self):
         self.monitors = await self.app.screen.run(self.app.screen.monitors)
-        await self.tell(t="ready", name=self.app.name, monitors=len(self.monitors), monitor=self.monitor)
+        await self.tell(t="ready", name=self.app.name, monitors=len(self.monitors), monitor=self.monitor, power=True)
         streaming = asyncio.create_task(self.stream())
         try:
             async for message in self.ws:
@@ -352,6 +367,8 @@ class Session:
 
     async def handle(self, m):
         hands, kind = self.app.input, m["t"]
+        if self.display_off and kind in ("move", "button", "wheel", "text", "key", "launch", "url"):
+            await self.set_display(True)          # أي لمسة بتنور الشاشة أصلا
         if kind == "ack":
             self.acked = max(self.acked, int(m["seq"]))
             self.adapt(int(m["seq"]))
@@ -396,7 +413,20 @@ class Session:
             self.previous = None
         elif kind == "lock":
             hands.lock()
+        elif kind == "display":
+            await self.set_display(bool(m["on"]))
+        elif kind == "shutdown":
+            start = bool(m["on"])
+            done = await asyncio.to_thread(hands.shutdown, start)
+            log.info("طلب قفل الجهاز: %s، اتنفذ: %s", start, done)
+            await self.tell(t="shutdown", on=start, ok=done, seconds=SHUTDOWN_DELAY)
         self.wake.set()
+
+    async def set_display(self, on):
+        self.display_off = not on
+        self.app.input.stay_awake(on)
+        self.app.input.display(on)
+        await self.tell(t="display", on=on)
 
     def press(self, codes, times=1):
         *mods, main = codes
