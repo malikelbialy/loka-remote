@@ -105,11 +105,13 @@ function waiting(title, detail, stopped = false) {
   $('wait-title').textContent = title;
   $('wait-text').textContent = detail;
   $('retry').hidden = !stopped;
+  $('checks').hidden = true;
+  $('wait').dataset.state = stopped ? 'trouble' : 'search';
   show('wait');
 }
 const ago = (seconds) => {
   const minutes = Math.max(1, Math.round(seconds / 60)), many = minutes > 90;
-  return new Intl.RelativeTimeFormat('ar-u-nu-latn').format(-(many ? Math.round(minutes / 60) : minutes), many ? 'hour' : 'minute');
+  return new Intl.RelativeTimeFormat('en').format(-(many ? Math.round(minutes / 60) : minutes), many ? 'hour' : 'minute');
 };
 
 async function connect() {
@@ -117,7 +119,7 @@ async function connect() {
   wanted = true;
   link?.ws.close();
   link = null;
-  waiting('بدوّر على اللابتوب', 'ثواني والشاشة تظهر.');
+  waiting('Finding your laptop', 'Your screen shows up in a few seconds.');
   for (let round = 0; mine === attempt; round++) {
     let found = null, offline = false;
     try { found = await findLaptop(); } catch { offline = true; }
@@ -125,8 +127,11 @@ async function connect() {
     if (found && await openLink(found.url, mine)) return;
     if (mine !== attempt) return;
     if (round >= 6) {
-      if (offline) waiting('مفيش نت على الموبايل', 'مش عارف أوصل للإنترنت. افتح الواي فاي أو الداتا وجرّب تاني.', true);
-      else waiting('اللابتوب مش بيرد', (found ? `آخر عنوان بعته كان ${ago(Date.now() / 1000 - found.ts)}. ` : 'مفيش لابتوب بيبعت بالكود ده. ') + 'اتأكد إنه مفتوح ومتوصل بالنت، وإن أيقونة الشاشة الصفرا ظاهرة جنب الساعة.', true);
+      if (offline) waiting('Your phone is offline', 'Turn on Wi-Fi or mobile data, then try again.', true);
+      else {
+        waiting("Your laptop isn't answering", (found ? `Last seen ${ago(Date.now() / 1000 - found.ts)}. ` : 'No laptop is using this code. ') + 'Check that:', true);
+        $('checks').hidden = false;
+      }
       return;
     }
     await new Promise((r) => setTimeout(r, Math.min(1500 + round * 1000, 5000)));
@@ -145,8 +150,8 @@ const openLink = (url, mine) => new Promise((done) => {
       done(false);
       if (!wasReady || mine !== attempt) return;
       link = null;
-      if (code === 4002) return waiting('موبايل تاني فتح اللابتوب', 'موبايل واحد بس بيتحكم في المرة.', true);
-      if (code === 4003) return waiting('اتفصلت من اللابتوب', 'حد فصل الموبايل من على اللابتوب نفسه.', true);
+      if (code === 4002) return waiting('Another phone took over', 'Only one phone can control the laptop at a time.', true);
+      if (code === 4003) return waiting('Disconnected from the laptop', 'Someone at the laptop ended this session.', true);
       if (!document.hidden) connect();
     },
   });
@@ -382,7 +387,7 @@ $('keys').onclick = (e) => {
   if (k) press(k);
 };
 $('enter').addEventListener('mousedown', (e) => e.preventDefault());
-$('b-keys').onclick = () => {
+$('b-keys').onclick = $('typing-done').onclick = () => {
   const open = $('typing').hidden;
   $('typing').hidden = !open;
   $('live').classList.toggle('is-typing', open);
@@ -400,13 +405,17 @@ function setHand(next) {
   mode = next;
   settings.set('hand', next);
   $('b-touch').querySelector('use').setAttribute('href', next === 'touch' ? '#i-touch' : '#i-mouse');
-  $('b-touch').querySelector('span').textContent = next === 'touch' ? 'لمس' : 'ماوس';
+  $('b-touch').querySelector('span').textContent = next === 'touch' ? 'Touch' : 'Trackpad';
 }
 $('b-touch').onclick = () => {
   setHand(mode === 'touch' ? 'pad' : 'touch');
-  notice(mode === 'touch' ? 'لمس: دوس على الحاجة نفسها، واسحب عشان تنزل في الصفحة.' : 'ماوس: حرّك صباعك في أي حتة والمؤشر يمشي معاه، ودوس عشان تكليك.', 3500);
+  notice(mode === 'touch' ? 'Touch: tap the thing you want to click.' : 'Trackpad: slide anywhere to move the pointer, tap to click.', 3500);
 };
-$('b-right').onclick = () => { if (mode === 'touch') setRight(!rightNext); else click(2); };
+$('b-right').onclick = () => {
+  if (mode !== 'touch') return click(2);
+  setRight(!rightNext);
+  notice(rightNext ? 'Now tap where you want to right click.' : '', 3500);
+};
 
 let noticeTimer;
 function notice(message, time) {
@@ -417,31 +426,53 @@ function notice(message, time) {
 }
 
 let apps = null, locked = false;
-const LOCKED = 'ويندوز مقفول بالباسورد، أو طالب إذن مدير. الخطوة دي لازم تتعمل على اللابتوب نفسه.';
+const LOCKED = "Windows is locked or asking for permission. That step has to be done on the laptop.";
 const FIRST = [/^claude$/i, /^google chrome$/i, /^microsoft edge$/i, /^(file explorer|مستكشف الملفات)$/i, /^(visual studio code|steam|discord|whatsapp)$/i];
 const rank = (name) => { const i = FIRST.findIndex((r) => r.test(name)); return i < 0 ? FIRST.length : i; };
+
+const COLOURS = ['coral', 'yellow', 'blue', 'green', 'pink'];
+function cap(name) {
+  const b = document.createElement('b'), [letter] = name.trim();
+  b.textContent = letter.toUpperCase();
+  b.className = COLOURS[letter.codePointAt(0) % COLOURS.length];
+  b.ariaHidden = 'true';
+  return b;
+}
+function quickApps() {
+  document.querySelectorAll('.quick-app').forEach((t) => t.remove());
+  const tiles = apps.filter((a) => rank(a.name) < FIRST.length).slice(0, 3).map((a, i) => {
+    const tile = document.createElement('button'), name = document.createElement('span');
+    tile.className = 'tile quick-app';
+    name.textContent = a.name.replace(/^(Google|Microsoft) /, '');
+    tile.append(cap(a.name), name);
+    tile.firstChild.className = COLOURS[i];
+    tile.onclick = () => open(a);
+    return tile;
+  });
+  $('quick').prepend(...tiles);
+}
 
 function listApps() {
   const q = $('find').value.trim().toLowerCase();
   const hits = (apps ?? []).filter((a) => a.name.toLowerCase().includes(q));
   const rows = hits.map((a) => {
-    const b = document.createElement('button'), li = document.createElement('li');
-    b.textContent = a.name;
-    b.dir = 'auto';
-    if (rank(a.name) < FIRST.length) b.className = 'first';
+    const b = document.createElement('button'), li = document.createElement('li'), name = document.createElement('span');
+    name.textContent = a.name;
+    name.dir = 'auto';
+    b.append(cap(a.name), name);
     b.onclick = () => open(a);
     li.append(b);
     return li;
   });
   $('app-list').replaceChildren(...rows);
-  $('apps-empty').textContent = !apps ? 'بجيب البرامج من اللابتوب…' : hits.length ? '' : q ? 'مفيش برنامج بالاسم ده. دوس Go وهيفتح في المتصفح.' : 'اللابتوب ما رجّعش برامج. اكتب لينك وهيفتح في المتصفح.';
+  $('apps-empty').textContent = !apps ? 'Getting the apps from your laptop…' : hits.length ? '' : q ? 'No app with that name. Press Go to open it in the browser.' : 'No apps came back. Type a website and it opens in the browser.';
 }
 function open(a) {
   send({ t: 'launch', id: a.id });
   $('apps').close();
-  notice(`بفتح ${a.name}`, 1800);
+  notice(`Opening ${a.name}`, 1800);
 }
-$('b-apps').onclick = () => { $('find').value = ''; listApps(); $('apps').showModal(); $('find').blur(); if (!apps) send({ t: 'apps' }); };
+$('b-apps').onclick = $('b-rail-apps').onclick = () => { $('find').value = ''; listApps(); $('apps').showModal(); $('find').blur(); if (!apps) send({ t: 'apps' }); };
 $('find').oninput = listApps;
 $('search-form').onsubmit = (e) => {
   e.preventDefault();
@@ -451,10 +482,10 @@ $('search-form').onsubmit = (e) => {
   if (hit && !isLink) return open(hit);
   send({ t: 'url', url: isLink ? encodeURI(decodeURI(/^http/i.test(q) ? q : 'https://' + q)) : 'https://www.google.com/search?q=' + encodeURIComponent(q) });
   $('apps').close();
-  notice('بفتحه في المتصفح', 1800);
+  notice('Opening it in the browser', 1800);
 };
 
-$('b-more').onclick = () => { $('lock-note').hidden = true; $('more').showModal(); };
+$('b-more').onclick = $('b-rail-more').onclick = () => { $('lock-note').hidden = true; $('more').showModal(); };
 document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
 document.querySelectorAll('dialog').forEach((d) => { d.onclick = (e) => { if (e.target === d && e.clientY < d.getBoundingClientRect().top) d.close(); }; });
 document.querySelectorAll('[name=mode]').forEach((r) => {
@@ -462,7 +493,7 @@ document.querySelectorAll('[name=mode]').forEach((r) => {
   r.onchange = () => { settings.set('mode', r.value); send({ t: 'mode', m: r.value }); };
 });
 document.querySelectorAll('[data-combo]').forEach((b) => {
-  b.onclick = () => { const parts = b.dataset.combo.split('+'), k = parts.pop(); send({ t: 'key', k, mods: parts }); if (!/^(Volume|Mute|Play)/.test(k)) $('more').close(); };
+  b.onclick = () => { const parts = b.dataset.combo.split('+'), k = parts.pop(); send({ t: 'key', k, mods: parts }); if (!/^(Volume|Mute|Play)/.test(k)) $('more').close(); navigator.vibrate?.(8); };
 });
 let monitor = 0;
 $('next-monitor').onclick = () => { send({ t: 'monitor', i: monitor + 1 }); view.zoom = 1; $('more').close(); };
@@ -481,12 +512,14 @@ async function forget() {
   await store('readwrite', (s) => s.delete('main')).catch(console.error);
   show('pair');
 }
+$('guide').onclose = () => settings.set('guided', 'yes');
+$('show-guide').onclick = () => { $('more').close(); $('guide').showModal(); };
 $('forget').onclick = $('forget-wait').onclick = forget;
 $('retry').onclick = connect;
 
 setInterval(() => {
   if (!link) return;
-  $('stats').textContent = `${frames} صورة في الثانية، ${Math.round(received / 1024)} كيلوبايت، والتأخير ${delay} مللي ثانية`;
+  $('stats').textContent = `${frames} frames a second, ${Math.round(received / 1024)} KB, ${delay} ms delay`;
   frames = received = 0;
 }, 1000);
 
@@ -494,13 +527,14 @@ setInterval(() => {
 
 function live() {
   show('live');
-  document.title = 'اللابتوب شغال';
+  document.title = 'My laptop';
   view.zoom = 1;
   locked = false;
   notice('');
   link.send({ t: 'mode', m: settings.get('mode', 'auto') });
   if (!apps) link.send({ t: 'apps' });
   layout();
+  if (!settings.get('guided', '')) $('guide').showModal();
 }
 function receive(m) {
   if (m.t === 'ready' || m.t === 'monitor') { monitors = m.monitors; monitor = m.monitor; $('next-monitor').hidden = monitors < 2; }
@@ -508,7 +542,7 @@ function receive(m) {
   if (m.t === 'cursor') $('pointer').hidden = m.at.some((n) => n < 0 || n > 1);
   if (m.t === 'pong') delay = Math.round(performance.now() - m.at);
   if (m.t === 'locked') { locked = m.on; notice(m.on ? LOCKED : ''); }
-  if (m.t === 'apps') { apps = m.list.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name)); if ($('apps').open) listApps(); }
+  if (m.t === 'apps') { apps = m.list.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name)); quickApps(); if ($('apps').open) listApps(); }
 }
 
 // ---------- البداية ----------
@@ -524,7 +558,7 @@ $('pair-form').onsubmit = async (e) => {
   e.preventDefault();
   const n = cleanCode($('code').value).length;
   if (await usePair($('code').value)) { $('code').value = ''; $('code-error').textContent = ''; connect(); }
-  else $('code-error').textContent = n === 32 ? 'في حرف غلط في الكود، راجعه تاني.' : `الكود 32 حرف ورقم، واللي مكتوب ${n}.`;
+  else $('code-error').textContent = n === 32 ? 'One of the letters is wrong. Check it again.' : `The code has 32 letters and numbers. You typed ${n}.`;
 };
 
 async function start() {
