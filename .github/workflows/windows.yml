@@ -1,0 +1,28 @@
+name: windows
+on:
+  push:
+    paths: [agent/**, test/**, .github/**]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env: { PYTHONUTF8: "1", PYTHONIOENCODING: utf-8 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: install.bat
+        shell: cmd
+        env: { LOKA_CI: "1" }
+        run: agent\install.bat
+      - name: shortcut exists
+        shell: pwsh
+        run: Get-Item ([Environment]::GetFolderPath('Startup')+'\Loka Remote.lnk')
+      - name: end to end
+        shell: cmd
+        run: agent\venv\Scripts\python.exe test\windows_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: seen, path: "seen*.png" }

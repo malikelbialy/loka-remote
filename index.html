@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src https://ntfy.sh wss://*.trycloudflare.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="description" content="شاشة اللابتوب على الموبايل، تشوفها لايف وتتحكم فيها.">
+<meta name="theme-color" content="#1b1814">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="اللابتوب">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<title>لابتوب لوكا</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<svg hidden>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="1.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+  <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 12V5.5a1.5 1.5 0 0 1 3 0V11l5.5 1.2c1 .2 1.6 1.1 1.5 2.100L18.300 20H10.500L6 14.500c-.8-1.200.8-2.500 1.900-1.600z"/></symbol>
+  <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6.500" y="3" width="11" height="18" rx="5.500"/><path d="M12 7v3"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><rect x="6.500" y="3" width="11" height="18" rx="5.500"/><path d="M12 3v7M6.500 10h11M14.500 6.500h.01"/></symbol>
+</svg>
+
+<main id="pair" class="gate" hidden>
+  <div class="gate-body">
+    <h1>وصّل الموبايل باللابتوب</h1>
+    <p>على اللابتوب، دوس دبل كليك على أيقونة الشاشة الصفرا جنب الساعة. هيظهرلك كود، صوّره بالكاميرا أو اكتبه هنا.</p>
+    <form id="pair-form">
+      <label for="code">كود اللابتوب</label>
+      <input id="code" dir="ltr" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="60" aria-describedby="code-error">
+      <p id="code-error" class="error" role="alert"></p>
+      <button class="primary">وصّل</button>
+    </form>
+  </div>
+</main>
+
+<main id="wait" class="gate" hidden>
+  <div class="gate-body">
+    <h1 id="wait-title">بدوّر على اللابتوب</h1>
+    <p id="wait-text" role="status"></p>
+    <div class="gate-actions">
+      <button id="retry" class="primary" hidden>جرّب تاني</button>
+      <button id="forget-wait" class="plain">اكتب كود تاني</button>
+    </div>
+  </div>
+</main>
+
+<main id="live" hidden>
+  <h1 class="sr">شاشة اللابتوب</h1>
+  <div id="stage">
+    <canvas id="screen" width="1280" height="720" aria-label="شاشة اللابتوب لايف"></canvas>
+    <div id="pointer" aria-hidden="true"><svg viewBox="0 0 16 22"><path d="M1 1v16l4-4 3 7 3-1.300-3-6.700h6z"/></svg></div>
+    <div id="press-ring" aria-hidden="true"></div>
+    <p id="notice" role="status" hidden></p>
+  </div>
+
+  <div id="typing" hidden>
+    <div id="keys" role="toolbar" aria-label="زراير الكيبورد" dir="ltr">
+      <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button>
+      <button data-mod="Ctrl" aria-pressed="false">Ctrl</button><button data-mod="Alt" aria-pressed="false">Alt</button><button data-mod="Shift" aria-pressed="false">Shift</button><button data-mod="Win" aria-pressed="false">Win</button>
+      <button data-key="Left" aria-label="سهم شمال">◀</button><button data-key="Up" aria-label="سهم فوق">▲</button><button data-key="Down" aria-label="سهم تحت">▼</button><button data-key="Right" aria-label="سهم يمين">▶</button>
+      <button data-key="Delete">Del</button><button data-key="Home">Home</button><button data-key="End">End</button><button data-key="F5">F5</button><button data-key="F11">F11</button>
+    </div>
+    <div id="typing-row">
+      <label class="sr" for="type">اكتب على اللابتوب</label>
+      <textarea id="type" rows="1" dir="auto" placeholder="اللي تكتبه بينزل على اللابتوب" autocomplete="off" spellcheck="false"></textarea>
+      <button id="enter" class="primary">Enter</button>
+    </div>
+  </div>
+
+  <nav id="bar" aria-label="أدوات التحكم">
+    <button id="b-keys" aria-expanded="false"><svg><use href="#i-keys"/></svg><span>كيبورد</span></button>
+    <button id="b-apps"><svg><use href="#i-apps"/></svg><span>برامج</span></button>
+    <button id="b-touch"><svg><use href="#i-touch"/></svg><span>لمس</span></button>
+    <button id="b-right" aria-pressed="false"><svg><use href="#i-right"/></svg><span>كليك يمين</span></button>
+    <button id="b-more"><svg><use href="#i-more"/></svg><span>المزيد</span></button>
+  </nav>
+</main>
+
+<dialog id="apps" aria-labelledby="apps-title">
+  <header><h2 id="apps-title">افتح على اللابتوب</h2><button class="plain" data-close>إغلاق</button></header>
+  <form id="search-form">
+    <label class="sr" for="find">اسم برنامج أو لينك</label>
+    <input id="find" dir="auto" placeholder="اسم برنامج، أو لينك، أو بحث في جوجل" autocomplete="off" autocorrect="off" autocapitalize="off" enterkeyhint="go">
+  </form>
+  <ul id="app-list"></ul>
+  <p id="apps-empty" role="status"></p>
+</dialog>
+
+<dialog id="more" aria-labelledby="more-title">
+  <header><h2 id="more-title">المزيد</h2><button class="plain" data-close>إغلاق</button></header>
+  <fieldset>
+    <legend>جودة الصورة</legend>
+    <div class="choices">
+      <label><input type="radio" name="mode" value="fast"><span>أسرع</span></label>
+      <label><input type="radio" name="mode" value="auto" checked><span>متوازن</span></label>
+      <label><input type="radio" name="mode" value="sharp"><span>أوضح</span></label>
+    </div>
+  </fieldset>
+  <div class="shortcuts">
+    <button data-combo="Ctrl+c">نسخ</button><button data-combo="Ctrl+v">لصق</button><button data-combo="Ctrl+z">تراجع</button><button data-combo="Ctrl+a">تحديد الكل</button>
+    <button data-combo="Alt+Tab">بدّل البرنامج</button><button data-combo="Win+d">سطح المكتب</button><button data-combo="Alt+F4">اقفل البرنامج</button><button data-combo="Win+Tab">كل النوافذ</button>
+    <button data-combo="VolumeDown">وطّي الصوت</button><button data-combo="VolumeUp">علّي الصوت</button><button data-combo="Mute">اكتم الصوت</button><button data-combo="Play">شغّل أو وقّف</button>
+  </div>
+  <button id="next-monitor" class="row" hidden>الشاشة التانية</button>
+  <button id="lock" class="row">اقفل ويندوز بالباسورد</button>
+  <p id="lock-note" class="note" hidden>بعد القفل مش هتقدر تفتحه من الموبايل، لازم تكتب الباسورد على اللابتوب. دوس تاني لو متأكد.</p>
+  <button id="forget" class="row">افصل الموبايل ده وامسح الكود</button>
+  <p class="note" id="stats"></p>
+</dialog>
+
+<script src="app.js" type="module"></script>
+</body>
+</html>
