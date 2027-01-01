@@ -1,0 +1,29 @@
+name: lokapad
+on:
+  push:
+    paths: [lokapad/**, .github/workflows/lokapad.yml]
+permissions:
+  contents: read
+jobs:
+  agent-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: end to end
+        shell: powershell
+        run: lokapad\test\windows_test.ps1
+  ipad-page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python lokapad/test/page_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ipad-shots, path: shots }

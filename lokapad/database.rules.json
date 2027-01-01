@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": "$room.length >= 32",
+        ".write": "$room.length >= 32"
+      }
+    },
+    "pair": {
+      "$code": {
+        ".read": "$code.length == 8",
+        ".write": "$code.length == 8"
+      }
+    }
+  }
+}
