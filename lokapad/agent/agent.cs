@@ -1125,7 +1125,7 @@ namespace LokaPad
             opener.SetApartmentState(ApartmentState.STA);
             opener.IsBackground = true;
             opener.Start();
-            if (!opener.Join(8000)) error = "Windows took too long to open it";
+            if (!opener.Join(8000)) Agent.Log("open " + name + ": still starting");  // slow first start, not an error
             if (error != null) Agent.Log("open " + name + ": " + error);
             return Agent.Result(error == null, error);
         }
