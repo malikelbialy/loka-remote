@@ -48,6 +48,9 @@ namespace LokaPad
         static string wallpaperHash = "";
         static string wallpaperSource;
         static DateTime wallpaperStamp;
+        static readonly string[] Looks = { "blue", "led" };
+        static readonly Dictionary<string, byte[]> lookJpegs = new Dictionary<string, byte[]>();
+        static readonly Dictionary<string, object> lookHashes = new Dictionary<string, object>();
         static Dictionary<string, string> iconUrls = new Dictionary<string, string>();
         static string iconsHash = "";
 
@@ -206,6 +209,7 @@ namespace LokaPad
             state["stats"] = stats;
             state["ih"] = iconsHash;
             state["wh"] = wallpaperHash;
+            lock (lookHashes) state["lh"] = new Dictionary<string, object>(lookHashes);
             string ip = LanIp();
             state["lan"] = ip == null ? null : "http://" + ip + ":" + Port + "/";
             return state;
@@ -275,6 +279,8 @@ namespace LokaPad
         {
             while (true)
             {
+                ImportLooks();
+                RefreshLooks();
                 RefreshWallpaper();
                 Thread.Sleep(WallpaperCheckMs);
             }
@@ -302,6 +308,19 @@ namespace LokaPad
             DateTime stamp = File.GetLastWriteTimeUtc(source);
             if (source == wallpaperSource && stamp == wallpaperStamp) return;
 
+            byte[] jpeg = IpadJpeg(source);
+            string hash = ShortHash(jpeg);
+            if (relayBase != null && hash != wallpaperHash)
+                RelayWrite("PUT", "w.json", Json.Serialize("data:image/jpeg;base64," + Convert.ToBase64String(jpeg)));
+            wallpaperJpeg = jpeg;
+            wallpaperHash = hash;
+            wallpaperSource = source;
+            wallpaperStamp = stamp;
+            Log("wallpaper " + hash + " (" + jpeg.Length / 1024 + " KB) from " + Path.GetFileName(source));
+        }
+
+        static byte[] IpadJpeg(string source)
+        {
             byte[] jpeg;
             using (Image original = Image.FromStream(new MemoryStream(File.ReadAllBytes(source))))
             {
@@ -327,30 +346,64 @@ namespace LokaPad
                     }
                 }
             }
-            string hash = ShortHash(jpeg);
-            if (relayBase != null && hash != wallpaperHash)
-                RelayWrite("PUT", "w.json", Json.Serialize("data:image/jpeg;base64," + Convert.ToBase64String(jpeg)));
-            wallpaperJpeg = jpeg;
-            wallpaperHash = hash;
-            wallpaperSource = source;
-            wallpaperStamp = stamp;
-            Log("wallpaper " + hash + " (" + jpeg.Length / 1024 + " KB) from " + Path.GetFileName(source));
+            return jpeg;
         }
 
-        // The colour button on the iPad can also switch the laptop wallpaper, when pictures for the
-        // two looks are in the "looks" folder (blue.jpg / led.jpg, or .png).
-        static void SetLook(string look)
+        // Pictures for the two looks: looks\blue.jpg and looks\led.jpg. Downloaded copies named
+        // lokapad-blue.jpg / lokapad-led.jpg in Downloads are picked up by themselves.
+        static string LookFile(string look)
         {
-            if (look != "blue" && look != "led") return;
             foreach (string ext in new[] { ".jpg", ".jpeg", ".png" })
             {
                 string picture = Path.Combine(home, "looks\\" + look + ext);
-                if (!File.Exists(picture)) continue;
-                Native.SetWallpaper(picture);
-                Thread.Sleep(500);
-                RefreshWallpaper();
-                return;
+                if (File.Exists(picture)) return picture;
             }
+            return null;
+        }
+
+        static void ImportLooks()
+        {
+            string downloads = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? "", "Downloads");
+            foreach (string look in Looks)
+            {
+                string found = Path.Combine(downloads, "lokapad-" + look + ".jpg");
+                if (LookFile(look) != null || !File.Exists(found)) continue;
+                Directory.CreateDirectory(Path.Combine(home, "looks"));
+                File.Copy(found, Path.Combine(home, "looks\\" + look + ".jpg"));
+                Log("look picture " + look + " taken from Downloads");
+            }
+        }
+
+        static readonly Dictionary<string, DateTime> lookStamps = new Dictionary<string, DateTime>();
+
+        static void RefreshLooks()
+        {
+            foreach (string look in Looks)
+            {
+                string file = LookFile(look);
+                if (file == null) continue;
+                DateTime stamp = File.GetLastWriteTimeUtc(file);
+                DateTime seenStamp;
+                if (lookStamps.TryGetValue(look, out seenStamp) && seenStamp == stamp) continue;
+                byte[] jpeg = IpadJpeg(file);
+                string hash = ShortHash(jpeg);
+                if (relayBase != null)
+                    RelayWrite("PUT", "lk/" + look + ".json", Json.Serialize("data:image/jpeg;base64," + Convert.ToBase64String(jpeg)));
+                lock (lookHashes) { lookJpegs[look] = jpeg; lookHashes[look] = hash; }
+                lookStamps[look] = stamp;
+                Log("look " + look + " " + hash + " (" + jpeg.Length / 1024 + " KB)");
+            }
+        }
+
+        // The colour button on the iPad switches the laptop wallpaper to the same look.
+        static void SetLook(string look)
+        {
+            if (look != "blue" && look != "led") return;
+            string picture = LookFile(look);
+            if (picture == null) return;
+            Native.SetWallpaper(picture);
+            Thread.Sleep(500);
+            RefreshWallpaper();
         }
 
         // ------------------------------------------------------------------ app icons
@@ -669,6 +722,16 @@ namespace LokaPad
             {
                 if (wallpaperJpeg == null) Send(stream, 404, "text/plain", new byte[0], "no-store");
                 else Send(stream, 200, "image/jpeg", wallpaperJpeg, "max-age=31536000");
+                return;
+            }
+            if (method == "GET" && path == "/api/look")
+            {
+                byte[] picture = null;
+                lock (lookHashes)
+                    foreach (string look in Looks)
+                        if (query.Contains("v=" + look) && lookJpegs.ContainsKey(look)) picture = lookJpegs[look];
+                if (picture == null) Send(stream, 404, "text/plain", new byte[0], "no-store");
+                else Send(stream, 200, "image/jpeg", picture, "max-age=31536000");
                 return;
             }
             if (method == "GET" && path == "/api/icons") { SendJson(stream, 200, Json.Serialize(iconUrls)); return; }

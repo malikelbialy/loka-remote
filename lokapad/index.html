@@ -671,8 +671,11 @@
   }
 
   /* ---------- looks ---------- */
+  var look = 'blue';
   function setLook(name, fromTap) {
     if (name !== 'led') { name = 'blue'; }
+    look = name;
+    if (typeof renderBackground === 'function') { renderBackground(); }
     if (fromTap) { send({ a: 'look', v: name }); } // the laptop switches its wallpaper too, if it has the two pictures
     document.body.className = 'look-' + name;
     each(all('[data-look]'), function (b) { toggleClass(b, 'is-on', b.getAttribute('data-look') === name); });
@@ -848,33 +851,41 @@
     });
   });
 
-  /* ---------- wallpaper: the laptop's own ---------- */
+  /* ---------- background: the picture for the current look, else the laptop's wallpaper ---------- */
+  // Pictures come from the laptop (its "looks" folder and its wallpaper) and are kept on the iPad,
+  // so switching looks is instant and the page opens with them even before the laptop answers.
   var wallEl = byId('wall');
-  var wallHash = load('lp-wh');
+  var pictures = { wall: null, blue: null, led: null };
+  var pictureHashes = { wall: load('lp-h-wall'), blue: load('lp-h-blue'), led: load('lp-h-led') };
+  var shownUrl = null;
 
-  function showWall(url) {
-    if (!url) { return; }
+  function renderBackground() {
+    var url = pictures[look] || pictures.wall;
+    if (!url || url === shownUrl) { return; }
     var img = new Image();
     img.onload = function () {
+      shownUrl = url;
       wallEl.style.backgroundImage = 'url(' + url + ')';
       wallEl.classList.add('has-photo');
     };
     img.src = url;
   }
 
-  function loadWall(hash) {
-    if (!hash || hash === wallHash) { return; }
+  function loadPicture(name, hash) {
+    if (!hash || hash === pictureHashes[name]) { return; }
     if (DIRECT) {
-      wallHash = hash;
-      showWall('/api/wall?k=' + room + '&h=' + hash);
+      pictureHashes[name] = hash;
+      pictures[name] = (name === 'wall' ? '/api/wall?k=' + room : '/api/look?k=' + room + '&v=' + name) + '&h=' + hash;
+      renderBackground();
       return;
     }
-    xhr('GET', relayUrl('w.json'), null, function (ok, data) {
+    xhr('GET', relayUrl(name === 'wall' ? 'w.json' : 'lk/' + name + '.json'), null, function (ok, data) {
       if (!ok || typeof data !== 'string' || data.indexOf('data:image/') !== 0) { return; }
-      wallHash = hash;
-      showWall(data);
-      store('lp-wall', data);  // so the next visit starts with it
-      store('lp-wh', hash);
+      pictureHashes[name] = hash;
+      pictures[name] = data;
+      store('lp-pic-' + name, data);
+      store('lp-h-' + name, hash);
+      renderBackground();
     });
   }
 
@@ -1063,7 +1074,8 @@
     renderStats(data.stats || {});
     showDirectLink(data.lan);
     loadIcons(data.ih);
-    loadWall(data.wh);
+    loadPicture('wall', data.wh);
+    if (data.lh) { loadPicture('blue', data.lh.blue); loadPicture('led', data.lh.led); }
   }
 
   function refreshState() {
@@ -1136,9 +1148,9 @@
   });
 
   /* ---------- start ---------- */
+  if (!DIRECT) { pictures.wall = load('lp-pic-wall'); pictures.blue = load('lp-pic-blue'); pictures.led = load('lp-pic-led'); }
   setLook(load('lp-look'));
   try { renderIcons(JSON.parse(load('lp-icons') || 'null')); } catch (e) { /* no cached icons yet */ }
-  if (!DIRECT) { showWall(load('lp-wall')); }
   tick();
   setInterval(tick, 5000);
   if (room && (DIRECT || db)) { paired(); } else { showPairing(); }

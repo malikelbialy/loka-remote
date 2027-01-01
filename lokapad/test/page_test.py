@@ -18,8 +18,15 @@ import io as _io
 _b=_io.BytesIO(); _src='/tmp/lp-wall.jpg'
 _I.open(_src).save(_b,'JPEG') if os.path.exists(_src) else _I.new('RGB',(1366,768),(40,60,90)).save(_b,'JPEG')
 fput('rooms/'+ROOM+'/w','data:image/jpeg;base64,'+base64.b64encode(_b.getvalue()).decode())
+def _pic(rgb, glow):
+    im=_I.new('RGB',(1366,768),rgb)
+    from PIL import ImageDraw as _D
+    d=_D.Draw(im); d.ellipse([583,180,783,380],fill=glow)
+    b=_io.BytesIO(); im.save(b,'JPEG',quality=80); return 'data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode()
+fput('rooms/'+ROOM+'/lk/blue',_pic((8,14,26),(120,190,255)))
+fput('rooms/'+ROOM+'/lk/led',_pic((14,10,6),(255,226,189)))
 state={'vol':{'level':40,'muted':False},'mic':{'level':80,'muted':True},'bright':60,'media':{'title':'Blinding Lights','artist':'The Weeknd','app':'Spotify','playing':True},
- 'stats':{'cpu':23,'ram':61,'gpu_temp':64,'gpu_load':30,'battery':88,'plugged':True},'ih':'','wh':'w1','lan':'http://192.168.1.7:8765/','n':1}
+ 'stats':{'cpu':23,'ram':61,'gpu_temp':64,'gpu_load':30,'battery':88,'plugged':True},'ih':'','wh':'w1','lh':{'blue':'b1','led':'l1'},'lan':'http://192.168.1.7:8765/','n':1}
 fput('rooms/'+ROOM+'/s',state)
 errors=[]
 try:

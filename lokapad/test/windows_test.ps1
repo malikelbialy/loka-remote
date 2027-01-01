@@ -94,8 +94,19 @@ New-Item -ItemType Directory -Force (Join-Path $dir 'looks') | Out-Null
 $bmp = New-Object System.Drawing.Bitmap 1920, 1080
 $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::FromArgb(255, 226, 189)); $g.Dispose()
 $bmp.Save((Join-Path $dir 'looks\led.jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose()
+# the blue picture arrives the easy way: downloaded into Downloads under its LokaPad name
+$downloads = Join-Path $env:USERPROFILE 'Downloads'
+New-Item -ItemType Directory -Force $downloads | Out-Null
+$bmp = New-Object System.Drawing.Bitmap 1920, 1080
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::FromArgb(79, 179, 255)); $g.Dispose()
+$bmp.Save((Join-Path $downloads 'lokapad-blue.jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose()
 Fb POST "rooms/$room/c" @{ a = 'look'; v = 'led' } | Out-Null
 Check (Wait-Until { (Fb GET "rooms/$room/w") -like 'data:image/jpeg;base64,*' } 30) 'laptop wallpaper reaches the relay'
+Check (Wait-Until { $s = Fb GET "rooms/$room/s"; $s.lh.blue -and $s.lh.led } 40) 'both look pictures are announced'
+Check ((Fb GET "rooms/$room/lk/blue") -like 'data:image/jpeg;base64,*') 'blue look picture (taken from Downloads) reaches the relay'
+Check (Test-Path (Join-Path $dir 'looks\blue.jpg')) 'blue picture copied into the looks folder'
+$lookPic = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8765/api/look?k=$room&v=led"
+Check ($lookPic.Headers['Content-Type'] -eq 'image/jpeg') 'look picture on the direct page'
 $wall = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8765/api/wall?k=$room"
 Check ($wall.Headers['Content-Type'] -eq 'image/jpeg' -and $wall.RawContentLength -gt 1000) 'laptop wallpaper on the direct page'
 $denied = $false
