@@ -68,6 +68,16 @@ def set_(p, value):
         node.pop(p[-1], None)
     else:
         node[p[-1]] = value
+    prune(tree)
+
+
+def prune(node):
+    """Firebase never keeps empty objects."""
+    for k in list(node):
+        if isinstance(node[k], dict):
+            prune(node[k])
+            if not node[k]:
+                del node[k]
 
 
 def notify(p, value, event="put"):

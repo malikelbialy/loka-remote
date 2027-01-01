@@ -47,7 +47,7 @@ try:
     touch('touchStart',[{'x':w['x']+20,'y':w['y']+20,'id':1}]); time.sleep(0.3)
     touch('touchStart',[{'x':w['x']+20,'y':w['y']+20,'id':1},{'x':sp['x']+40,'y':sp['y']+20,'id':2}]); time.sleep(0.2)
     pg.screenshot(path=SHOTS+'/4-keys-down.png')
-    touch('touchEnd',[{'x':sp['x']+40,'y':sp['y']+20,'id':2}]); time.sleep(1.2)  # lifts W, Space stays down
+    touch('touchEnd',[{'x':w['x']+20,'y':w['y']+20,'id':1}]); time.sleep(1.2)  # lifts W, Space stays down
     touch('touchEnd',[]); time.sleep(1)
     cmds=[(v['k'],v['s'],v['q']) for k,v in sorted((fget('rooms/'+ROOM+'/c') or {}).items())]
     print('keys:', cmds)

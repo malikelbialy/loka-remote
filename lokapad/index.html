@@ -222,11 +222,11 @@
   .keys-head .status { margin: 0 0 0 16px; }
   .keys-head .spacer { -webkit-flex: 1; flex: 1; }
   .head-btn {
-    height: 40px; padding: 0 16px; margin-left: 10px; border-radius: 13px;
+    display: inline-block; box-sizing: border-box; height: 40px; line-height: 40px; text-decoration: none;
+    padding: 0 16px; margin-left: 10px; border-radius: 13px;
     background: rgba(10, 14, 26, .62); font-size: 14px; font-weight: 600; text-shadow: none;
   }
   .look-led .head-btn { background: rgba(26, 18, 10, .6); }
-  .head-btn.is-on { color: #0b1220; }
   .head-btn .sub { font-weight: 400; opacity: .7; margin-left: 4px; }
   .head-btn.is-on .sub { opacity: .8; }
 
@@ -252,8 +252,9 @@
   .key.is-word { font-size: 16px; }
   .key.is-move { border-color: rgba(79,179,255,.55); }
   .look-led .key.is-move { border-color: rgba(255,226,189,.6); }
+  .key.is-down, .key.is-latched, .head-btn.is-on { background: #4fb3ff; color: #0b1220; border-color: transparent; }
+  .look-led .key.is-down, .look-led .key.is-latched, .look-led .head-btn.is-on { background: #ffe2bd; }
   .key.is-down {
-    color: #0b1220; border-color: transparent;
     -webkit-transform: scale(.97); transform: scale(.97);
   }
   .key.is-latched { color: #0b1220; }
@@ -268,9 +269,11 @@
   /* ================= pairing ================= */
   .pairing {
     position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10;
+    background: rgba(5, 10, 20, .8);
     display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
     -webkit-justify-content: center; justify-content: center;
   }
+  .pairing .panel { background: rgba(14, 20, 34, .96); }
   .pair-card { width: 440px; padding: 32px 34px 30px; box-sizing: border-box; }
   .pair-card h1 { margin: 0; font-size: 30px; font-weight: 600; }
   .pair-card .lead { margin-top: 8px; font-size: 16px; line-height: 1.45; opacity: .8; }
@@ -890,7 +893,6 @@
     var el = keyEl(name);
     held[name] = { at: Date.now(), latched: !!latched };
     el.classList.add('is-down');
-    el.classList.add('accent-fill');
     toggleClass(el, 'is-latched', !!latched);
     sendKey(name, true);
     renderRelease();
@@ -901,7 +903,6 @@
     delete held[name];
     var el = keyEl(name);
     el.classList.remove('is-down');
-    el.classList.remove('accent-fill');
     el.classList.remove('is-latched');
     sendKey(name, false);
     renderRelease();
@@ -947,7 +948,6 @@
   onTap(lockBtn, function () {
     latchMode = !latchMode;
     toggleClass(lockBtn, 'is-on', latchMode);
-    toggleClass(lockBtn, 'accent-fill', latchMode);
     lockBtn.setAttribute('aria-pressed', latchMode ? 'true' : 'false');
     lockBtn.querySelector('.sub').textContent = latchMode ? 'on' : 'off';
     if (!latchMode) { releaseAll(); }
