@@ -59,3 +59,4 @@ jobs:
           Get-Content (Join-Path $dir 'lokapad.log')
           if (-not $ok) { throw 'agent started from the Startup command did not come up' }
           (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/).StatusCode
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*LokaPad.ps1*' -or $_.CommandLine -like '*mock_firebase*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
