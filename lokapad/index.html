@@ -1348,7 +1348,7 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) { releaseAll(); } else { refreshState(); } });
 
   requestAnimationFrame(function () {
-    each([pages.keys, pages.panel], function (p) { p.classList.remove('no-anim'); });
+    each([pages.keys, pages.panel, pages.mix], function (p) { p.classList.remove('no-anim'); });
   });
 
   window.LokaPadTest = { go: go, databaseHost: databaseHost, held: function () { return held; } };

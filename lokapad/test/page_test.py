@@ -105,7 +105,7 @@ try:
     mix=[(v['a'],v.get('p'),v.get('v')) for k,v in sorted((fget('rooms/'+ROOM+'/c') or {}).items())]; print('mix:', mix)
     assert ('appmute','spotify',None) in mix and ('appvol','cs2',95) in mix, mix
     pg.screenshot(path=SHOTS+'/6b-mixer.png')
-    pg.click('[data-goto=panel]'); time.sleep(0.6)
+    pg.tap('[data-goto=panel]'); time.sleep(0.6)
     pg.set_viewport_size({'width':768,'height':1024}); time.sleep(0.5)
     pg.screenshot(path=SHOTS+'/7-portrait.png')
     touch('touchStart',[{'x':300,'y':990}]); 
