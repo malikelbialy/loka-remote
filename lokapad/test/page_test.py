@@ -1,6 +1,6 @@
 """Drives the iPad page in a 1024x768 touch browser against the Firebase stand-in.
 Screenshots go to ./shots for a look."""
-import json, os, subprocess, sys, time, urllib.request
+import base64, glob, json, os, subprocess, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS=os.path.join(os.getcwd(),'shots'); os.makedirs(SHOTS, exist_ok=True)
@@ -37,8 +37,8 @@ try:
     # swipe right on empty space
     cdp=ctx.new_cdp_session(pg)
     def touch(kind, pts): cdp.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':pts})
-    touch('touchStart',[{'x':500,'y':700}])
-    for x in range(500,760,40): touch('touchMove',[{'x':x,'y':702}])
+    touch('touchStart',[{'x':520,'y':640}])
+    for x in range(520,780,40): touch('touchMove',[{'x':x,'y':642}])
     touch('touchEnd',[]); time.sleep(0.6)
     pg.screenshot(path=SHOTS+'/3-keys.png')
     box=lambda sel: pg.locator(sel).bounding_box()
@@ -80,3 +80,11 @@ try:
     b.close()
 finally:
     fb.kill(); web.kill()
+    if os.environ.get('SHOTS_TO_LOG'):  # artifacts aren't always reachable; the log always is
+        for f in sorted(glob.glob(SHOTS+'/*.png')):
+            from PIL import Image
+            Image.open(f).convert('RGB').save(f[:-4]+'.jpg', quality=70)
+            data=base64.b64encode(open(f[:-4]+'.jpg','rb').read()).decode()
+            print('SHOT-BEGIN', os.path.basename(f))
+            for i in range(0, len(data), 8000): print('SHOT', data[i:i+8000])
+            print('SHOT-END')

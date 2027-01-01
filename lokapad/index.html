@@ -987,9 +987,11 @@
   var swipe = null;
   document.addEventListener('touchstart', function (e) {
     var t = e.target;
-    // swipes only start on empty space, so keys and buttons never switch pages by accident
+    // a swipe may start anywhere except on things that act the moment they're touched
+    // (game keys, volume, brightness, media); tap buttons cancel themselves when the finger moves
     while (t && t !== document.body) {
-      if (t.tagName === 'BUTTON' || t.tagName === 'INPUT' || t.tagName === 'A') { swipe = null; return; }
+      if (t.tagName === 'INPUT' || (t.hasAttribute && (t.hasAttribute('data-key') || t.hasAttribute('data-volume') ||
+          t.hasAttribute('data-light') || t.hasAttribute('data-media')))) { swipe = null; return; }
       t = t.parentNode;
     }
     swipe = e.touches.length === 1 ? { x: e.touches[0].pageX, y: e.touches[0].pageY } : null;

@@ -17,7 +17,9 @@ function Wait-Until([scriptblock]$test, [int]$seconds = 20) {
 }
 function Fb([string]$method, [string]$path, $body = $null) {
     $json = if ($null -ne $body) { $body | ConvertTo-Json -Compress -Depth 5 } else { $null }
-    Invoke-RestMethod -Method $method -Uri "$fb/$path.json" -Body $json -ContentType 'application/json'
+    $text = (Invoke-WebRequest -UseBasicParsing -Method $method -Uri "$fb/$path.json" -Body $json -ContentType 'application/json').Content
+    if ($text -eq 'null') { return $null }
+    return ($text | ConvertFrom-Json)
 }
 function LogHas([string]$text) { (Get-Content -Raw (Join-Path $dir 'lokapad.log')) -like "*$text*" }
 
