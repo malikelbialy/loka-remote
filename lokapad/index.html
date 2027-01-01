@@ -261,9 +261,9 @@
   .key.is-latched:after {
     content: ""; display: block; width: 6px; height: 6px; margin: 4px auto 0; border-radius: 50%; background: #0b1220;
   }
-  .w2 { -webkit-flex-grow: 2; flex-grow: 2; }
-  .w3 { -webkit-flex-grow: 3; flex-grow: 3; }
-  .w5 { -webkit-flex-grow: 5; flex-grow: 5; }
+  /* a wide key also covers the gaps of the keys it replaces, so columns line up */
+  .w3 { -webkit-flex: 3 1 16px; flex: 3 1 16px; }
+  .w5 { -webkit-flex: 5 1 32px; flex: 5 1 32px; }
   .key .i { width: 26px; height: 26px; }
 
   /* ================= pairing ================= */
@@ -558,6 +558,10 @@
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
   var hasTouch = 'ontouchstart' in window;
+  // Newer browsers make touch listeners passive by default; iOS 9 reads an object here as "capture", so detect first.
+  var passiveOk = false;
+  try { window.addEventListener('test', null, Object.defineProperty({}, 'passive', { get: function () { passiveOk = true; } })); } catch (e) { passiveOk = false; }
+  var ACTIVE = passiveOk ? { passive: false } : false;
   var PRESS = hasTouch ? 'touchstart' : 'mousedown';
   var RELEASES = hasTouch ? ['touchend', 'touchcancel'] : ['mouseup', 'mouseleave'];
 
@@ -681,7 +685,7 @@
       btn.classList.add('is-pressed');
       fire();
       if (repeatMs) { holdTimer = setTimeout(function () { repeatTimer = setInterval(fire, repeatMs); }, HOLD_DELAY_MS); }
-    });
+    }, ACTIVE);
     each(RELEASES, function (name) { btn.addEventListener(name, stop); });
   }
 
@@ -700,7 +704,7 @@
       btn.classList.remove('is-pressed');
       e.preventDefault();
       if (!moved) { fire(); }
-    });
+    }, ACTIVE);
     btn.addEventListener('touchcancel', function () { btn.classList.remove('is-pressed'); });
   }
 
@@ -925,12 +929,12 @@
         return;
       }
       if (!held[name]) { keyDown(name, false); }
-    });
+    }, ACTIVE);
     each(RELEASES, function (type) {
       el.addEventListener(type, function (e) {
         e.preventDefault();
         if (held[name] && !held[name].latched) { keyUp(name); }
-      });
+      }, ACTIVE);
     });
   });
 
@@ -998,7 +1002,7 @@
   });
   document.addEventListener('touchmove', function (e) {
     if (e.target.tagName !== 'INPUT') { e.preventDefault(); } // the page never scrolls or bounces
-  });
+  }, ACTIVE);
   document.addEventListener('touchend', function (e) {
     if (!swipe || !e.changedTouches.length) { return; }
     var dx = e.changedTouches[0].pageX - swipe.x;
