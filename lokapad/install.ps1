@@ -88,4 +88,5 @@ Write-Host ''
 Write-Host '  LokaPad is running and will start by itself with Windows.' -ForegroundColor Green
 Write-Host '  If Windows asks whether PowerShell may use the network, allow Private networks:' -ForegroundColor DarkGray
 Write-Host '  that is the faster direct mode for game keys on home Wi-Fi.' -ForegroundColor DarkGray
-if ($env:LOKAPAD_CI -ne '1') { & (Join-Path $Dir 'pair.ps1') }
+# a separate PowerShell with Bypass, so a locked execution policy doesn't stop it (nothing machine-wide changes)
+if ($env:LOKAPAD_CI -ne '1') { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'pair.ps1') }
