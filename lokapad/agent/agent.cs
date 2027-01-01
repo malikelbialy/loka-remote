@@ -1108,20 +1108,26 @@ namespace LokaPad
         {
             string target;
             if (name == null || !Targets().TryGetValue(name, out target)) return Agent.Result(false, "not installed");
-            try
+            // The Windows shell opens shortcuts only from an STA thread; a worker thread can hang on it.
+            string error = null;
+            Thread opener = new Thread(delegate ()
             {
-                ProcessStartInfo info = target.StartsWith("shell:")
-                    ? new ProcessStartInfo("explorer.exe", target)
-                    : new ProcessStartInfo(target);
-                info.UseShellExecute = true;
-                Process.Start(info);
-                return Agent.Result(true, null);
-            }
-            catch (Exception e)
-            {
-                Agent.Log("open " + name + ": " + e.Message);
-                return Agent.Result(false, e.Message);
-            }
+                try
+                {
+                    ProcessStartInfo info = target.StartsWith("shell:")
+                        ? new ProcessStartInfo("explorer.exe", target)
+                        : new ProcessStartInfo(target);
+                    info.UseShellExecute = true;
+                    Process.Start(info);
+                }
+                catch (Exception e) { error = e.Message; }
+            });
+            opener.SetApartmentState(ApartmentState.STA);
+            opener.IsBackground = true;
+            opener.Start();
+            if (!opener.Join(8000)) error = "Windows took too long to open it";
+            if (error != null) Agent.Log("open " + name + ": " + error);
+            return Agent.Result(error == null, error);
         }
     }
 

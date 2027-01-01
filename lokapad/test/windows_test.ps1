@@ -87,15 +87,15 @@ Start-Sleep 2
 
 # apps, RAM, screen, per-app sound
 Check (Wait-Until { (Fb GET "rooms/$room/s").apps.n -contains 'chrome' } 30) 'installed apps are found (Chrome on this runner)'
-$opened = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"app","n":"chrome"}'
+$opened = Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"app","n":"chrome"}'
 Check ($opened.ok -eq $true) 'Chrome opens from its Start menu shortcut'
-$missing = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"app","n":"telegram"}'
+$missing = Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"app","n":"telegram"}'
 Check ($missing.ok -eq $false) 'an app that is not installed says so'
-$ram = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"ram"}'
+$ram = Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"ram"}'
 Check ($ram.ok -eq $true -and $ram.apps -gt 0) ("free RAM trims apps (" + $ram.apps + " apps, " + $ram.mb + " MB)")
-$wake = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"power","d":"wake"}'
+$wake = Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"power","d":"wake"}'
 Check ($wake.ok -eq $true) 'wake screen'
-$lock = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"appvol","p":"nothing-here","v":50}'
+$lock = Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"appvol","p":"nothing-here","v":50}'
 Check ($lock.ok -eq $false) 'per-app volume answers for an app without sound'
 Check (Wait-Until { (Get-ChildItem (Join-Path $dir 'icons2') -Filter *.png -ErrorAction SilentlyContinue).Count -gt 0 } 60) 'real app icons extracted from the shortcuts'
 
@@ -128,8 +128,8 @@ try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8765/api/state?k=wron
 Check $denied 'wrong key is refused'
 $direct = Invoke-RestMethod "http://127.0.0.1:8765/api/state?k=$room"
 Check ($null -ne $direct.stats) 'direct state'
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"key","k":"A","s":1,"r":"page2","q":1}' | Out-Null
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"key","k":"A","s":0,"r":"page2","q":2}' | Out-Null
+Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"key","k":"A","s":1,"r":"page2","q":1}' | Out-Null
+Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"key","k":"A","s":0,"r":"page2","q":2}' | Out-Null
 Check ((LogHas 'key A down') -and (LogHas 'key A up')) 'direct key press'
 
 # pairing: pair.ps1 makes a code, the direct page claims it
