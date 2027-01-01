@@ -42,7 +42,9 @@ if ($LASTEXITCODE -ne 0) { throw 'download failed' }
 Step '[3/4] Connecting to your Firebase database...'
 $configFile = Join-Path $Dir 'config.json'
 $config = if (Test-Path $configFile) { Get-Content -Raw $configFile | ConvertFrom-Json } else { $null }
+$tries = 0
 while ($true) {
+    if (++$tries -gt 5) { throw 'Could not reach the Firebase database.' }
     if (-not $config -or -not $config.db) {
         Write-Host ''
         Write-Host '  Paste the Realtime Database link from Firebase' -ForegroundColor White
@@ -52,7 +54,8 @@ while ($true) {
         $config = [pscustomobject]@{ db = (ConvertTo-DatabaseHost $answer); room = $(if ($config -and $config.room) { $config.room } else { New-Secret 32 }) }
     }
     try {
-        Invoke-RestMethod -Method Put -Uri ('https://' + $config.db + '/rooms/' + $config.room + '/t.json') -Body '{".sv":"timestamp"}' -ContentType 'application/json' -TimeoutSec 15 | Out-Null
+        $scheme = if ($config.db -match '^(127\.0\.0\.1|localhost):') { 'http://' } else { 'https://' }  # http only for the test double
+        Invoke-RestMethod -Method Put -Uri ($scheme + $config.db + '/rooms/' + $config.room + '/t.json') -Body '{".sv":"timestamp"}' -ContentType 'application/json' -TimeoutSec 15 | Out-Null
         break
     } catch {
         Write-Host ('  That database said no: ' + $_.Exception.Message) -ForegroundColor Red
