@@ -60,7 +60,7 @@ if (-not (Test-Path $configFile)) {
 $config = Get-Content -Raw $configFile | ConvertFrom-Json
 
 try {
-    $references = foreach ($name in 'System.Management', 'System.Web.Extensions') {
+    $references = foreach ($name in 'System.Drawing', 'System.Management', 'System.Web.Extensions') {
         [Reflection.Assembly]::LoadWithPartialName($name).Location
     }
     Add-Type -TypeDefinition (Get-Content -Raw -Encoding UTF8 (Join-Path $Dir 'agent.cs')) -ReferencedAssemblies $references

@@ -1,5 +1,5 @@
 {
-  "version": "1",
+  "version": "2",
   "files": [
     { "from": "agent/LokaPad.ps1", "to": "LokaPad.ps1" },
     { "from": "agent/agent.cs", "to": "agent.cs" },
@@ -7,7 +7,6 @@
     { "from": "agent/extract-icons.ps1", "to": "extract-icons.ps1" },
     { "from": "agent/pair.ps1", "to": "pair.ps1" },
     { "from": "index.html", "to": "web/index.html" },
-    { "from": "icon.png", "to": "web/icon.png" },
-    { "from": "wallpaper.jpg", "to": "web/wallpaper.jpg" }
+    { "from": "icon.png", "to": "web/icon.png" }
   ]
 }

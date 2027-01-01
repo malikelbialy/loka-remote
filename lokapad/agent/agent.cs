@@ -7,6 +7,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Management;
 using System.Net;
@@ -27,6 +30,9 @@ namespace LokaPad
         const int StatePublishMs = 700;
         const int StateHeartbeatMs = 4000;
         const int IconCheckMs = 10 * 60 * 1000;
+        const int WallpaperCheckMs = 20000;
+        const int IpadWidth = 1024, IpadHeight = 768;  // iPad mini 1 screen, in CSS pixels
+        const long WallpaperQuality = 80;
 
         static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
         static readonly object LogLock = new object();
@@ -38,6 +44,10 @@ namespace LokaPad
         static int stateSeq;
 
         static volatile Dictionary<string, object> monitorReading = new Dictionary<string, object>();
+        static byte[] wallpaperJpeg;
+        static string wallpaperHash = "";
+        static string wallpaperSource;
+        static DateTime wallpaperStamp;
         static Dictionary<string, string> iconUrls = new Dictionary<string, string>();
         static string iconsHash = "";
 
@@ -58,6 +68,7 @@ namespace LokaPad
             ServicePointManager.Expect100Continue = false;
 
             Log("start; relay " + (db ?? "off") + "; direct port " + Port);
+            Background(WallpaperLoop);
             Background(MonitorLoop);
             Background(IconLoop);
             Background(KeyWatchdog);
@@ -131,6 +142,10 @@ namespace LokaPad
                 case "power":
                     Power(Str(cmd, "d"));
                     break;
+                case "look":
+                    string look = Str(cmd, "v");
+                    ThreadPool.QueueUserWorkItem(delegate { SetLook(look); });
+                    break;
                 case "app":
                     string name = Str(cmd, "n");
                     ThreadPool.QueueUserWorkItem(delegate { Apps.Open(name); });
@@ -190,6 +205,7 @@ namespace LokaPad
             state["media"] = Media(reading.ContainsKey("media") ? reading["media"] as Dictionary<string, object> : null);
             state["stats"] = stats;
             state["ih"] = iconsHash;
+            state["wh"] = wallpaperHash;
             string ip = LanIp();
             state["lan"] = ip == null ? null : "http://" + ip + ":" + Port + "/";
             return state;
@@ -250,6 +266,90 @@ namespace LokaPad
                     try { monitorReading = Json.Deserialize<Dictionary<string, object>>(line); }
                     catch { }
                 }
+            }
+        }
+
+        // ------------------------------------------------------------------ wallpaper (the iPad shows the laptop's)
+
+        static void WallpaperLoop()
+        {
+            while (true)
+            {
+                RefreshWallpaper();
+                Thread.Sleep(WallpaperCheckMs);
+            }
+        }
+
+        static string CurrentWallpaperFile()
+        {
+            string chosen = null;
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Control Panel\\Desktop"))
+                    chosen = k == null ? null : k.GetValue("WallPaper") as string;
+            }
+            catch { }
+            if (!string.IsNullOrEmpty(chosen) && File.Exists(chosen)) return chosen;
+            string cached = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Microsoft\\Windows\\Themes\\TranscodedWallpaper");
+            return File.Exists(cached) ? cached : null;
+        }
+
+        static void RefreshWallpaper()
+        {
+            string source = CurrentWallpaperFile();
+            if (source == null) return;
+            DateTime stamp = File.GetLastWriteTimeUtc(source);
+            if (source == wallpaperSource && stamp == wallpaperStamp) return;
+
+            byte[] jpeg;
+            using (Image original = Image.FromStream(new MemoryStream(File.ReadAllBytes(source))))
+            {
+                // just big enough to cover the iPad screen
+                double scale = Math.Min(1.0, Math.Max((double)IpadWidth / original.Width, (double)IpadHeight / original.Height));
+                int w = (int)Math.Round(original.Width * scale), h = (int)Math.Round(original.Height * scale);
+                using (Bitmap small = new Bitmap(w, h))
+                {
+                    using (Graphics g = Graphics.FromImage(small))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(original, 0, 0, w, h);
+                    }
+                    ImageCodecInfo codec = null;
+                    foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders())
+                        if (c.MimeType == "image/jpeg") codec = c;
+                    EncoderParameters quality = new EncoderParameters(1);
+                    quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, WallpaperQuality);
+                    using (MemoryStream output = new MemoryStream())
+                    {
+                        small.Save(output, codec, quality);
+                        jpeg = output.ToArray();
+                    }
+                }
+            }
+            string hash = ShortHash(jpeg);
+            if (relayBase != null && hash != wallpaperHash)
+                RelayWrite("PUT", "w.json", Json.Serialize("data:image/jpeg;base64," + Convert.ToBase64String(jpeg)));
+            wallpaperJpeg = jpeg;
+            wallpaperHash = hash;
+            wallpaperSource = source;
+            wallpaperStamp = stamp;
+            Log("wallpaper " + hash + " (" + jpeg.Length / 1024 + " KB) from " + Path.GetFileName(source));
+        }
+
+        // The colour button on the iPad can also switch the laptop wallpaper, when pictures for the
+        // two looks are in the "looks" folder (blue.jpg / led.jpg, or .png).
+        static void SetLook(string look)
+        {
+            if (look != "blue" && look != "led") return;
+            foreach (string ext in new[] { ".jpg", ".jpeg", ".png" })
+            {
+                string picture = Path.Combine(home, "looks\\" + look + ext);
+                if (!File.Exists(picture)) continue;
+                Native.SetWallpaper(picture);
+                Thread.Sleep(500);
+                RefreshWallpaper();
+                return;
             }
         }
 
@@ -554,11 +654,8 @@ namespace LokaPad
 
             if (method == "GET" && (path == "/" || path == "/index.html"))
             { Send(stream, 200, "text/html; charset=utf-8", File.ReadAllBytes(Path.Combine(web, "index.html")), "no-cache"); return; }
-            if (method == "GET" && (path == "/icon.png" || path == "/wallpaper.jpg") && File.Exists(Path.Combine(web, path.Substring(1))))
-            {
-                Send(stream, 200, path.EndsWith(".png") ? "image/png" : "image/jpeg", File.ReadAllBytes(Path.Combine(web, path.Substring(1))), "max-age=86400");
-                return;
-            }
+            if (method == "GET" && path == "/icon.png" && File.Exists(Path.Combine(web, "icon.png")))
+            { Send(stream, 200, "image/png", File.ReadAllBytes(Path.Combine(web, "icon.png")), "max-age=86400"); return; }
             if (method == "GET" && path == "/api/pair") { SendJson(stream, 200, Pair(query)); return; }
             if (!path.StartsWith("/api/")) { Send(stream, 404, "text/plain", Encoding.UTF8.GetBytes("not found"), "no-store"); return; }
 
@@ -568,6 +665,12 @@ namespace LokaPad
             if (!SameSecret(key, room)) { SendJson(stream, 403, "{\"error\":\"wrong key\"}"); return; }
 
             if (method == "GET" && path == "/api/state") { SendJson(stream, 200, Json.Serialize(State())); return; }
+            if (method == "GET" && path == "/api/wall")
+            {
+                if (wallpaperJpeg == null) Send(stream, 404, "text/plain", new byte[0], "no-store");
+                else Send(stream, 200, "image/jpeg", wallpaperJpeg, "max-age=31536000");
+                return;
+            }
             if (method == "GET" && path == "/api/icons") { SendJson(stream, 200, Json.Serialize(iconUrls)); return; }
             if (method == "POST" && path == "/api/cmd")
             {
@@ -917,6 +1020,15 @@ namespace LokaPad
 
         [DllImport("user32.dll")]
         public static extern bool LockWorkStation();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern bool SystemParametersInfo(uint action, uint param, string value, uint flags);
+
+        public static void SetWallpaper(string file)
+        {
+            const uint SPI_SETDESKWALLPAPER = 0x14, SPIF_UPDATEINIFILE = 0x1, SPIF_SENDCHANGE = 0x2;
+            SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, file, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        }
 
         [DllImport("powrprof.dll")]
         public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);

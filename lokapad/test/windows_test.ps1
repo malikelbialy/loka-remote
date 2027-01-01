@@ -88,8 +88,16 @@ Start-Sleep 2
 # direct mode on the LAN port
 $web = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/
 Check ($web.Content -like '*LokaPad*') 'direct page is served'
-$wall = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/wallpaper.jpg
-Check ($wall.Headers['Content-Type'] -eq 'image/jpeg') 'wallpaper is served'
+# the colour button switches the laptop wallpaper when the look pictures are there
+Add-Type -AssemblyName System.Drawing
+New-Item -ItemType Directory -Force (Join-Path $dir 'looks') | Out-Null
+$bmp = New-Object System.Drawing.Bitmap 1920, 1080
+$g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::FromArgb(255, 226, 189)); $g.Dispose()
+$bmp.Save((Join-Path $dir 'looks\led.jpg'), [System.Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose()
+Fb POST "rooms/$room/c" @{ a = 'look'; v = 'led' } | Out-Null
+Check (Wait-Until { (Fb GET "rooms/$room/w") -like 'data:image/jpeg;base64,*' } 30) 'laptop wallpaper reaches the relay'
+$wall = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8765/api/wall?k=$room"
+Check ($wall.Headers['Content-Type'] -eq 'image/jpeg' -and $wall.RawContentLength -gt 1000) 'laptop wallpaper on the direct page'
 $denied = $false
 try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8765/api/state?k=wrong' | Out-Null } catch { $denied = $_.Exception.Response.StatusCode.value__ -eq 403 }
 Check $denied 'wrong key is refused'

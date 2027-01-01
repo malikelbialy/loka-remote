@@ -35,10 +35,20 @@
   .look-led .accent-fill { background: #ffe2bd; }
 
   .wall, .scrim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
+  /* until the laptop's own wallpaper arrives */
   .wall {
-    background: url(wallpaper.jpg) center / cover no-repeat;
-    -webkit-background-size: cover;
-    background-size: cover;
+    background: #070b14;
+    background-image: -webkit-radial-gradient(50% 38%, circle, #1b3b63 0%, #0b1424 45%, #05080f 100%);
+    background-image: radial-gradient(circle at 50% 38%, #1b3b63 0%, #0b1424 45%, #05080f 100%);
+  }
+  .look-led .wall {
+    background: #0c0805;
+    background-image: -webkit-radial-gradient(50% 38%, circle, #5a4330 0%, #1a120b 45%, #080604 100%);
+    background-image: radial-gradient(circle at 50% 38%, #5a4330 0%, #1a120b 45%, #080604 100%);
+  }
+  .wall.has-photo {
+    background-position: center; background-repeat: no-repeat;
+    -webkit-background-size: cover; background-size: cover;
   }
   .scrim {
     background-image: -webkit-linear-gradient(top, rgba(5,10,20,.55) 0%, rgba(5,10,20,.15) 40%, rgba(5,10,20,.2) 60%, rgba(5,10,20,.7) 100%);
@@ -314,7 +324,7 @@
 </style>
 </head>
 <body class="look-blue">
-  <div class="wall"></div>
+  <div class="wall" id="wall"></div>
   <div class="scrim"></div>
 
   <!-- ================= game keys (swipe right from the panel) ================= -->
@@ -661,14 +671,15 @@
   }
 
   /* ---------- looks ---------- */
-  function setLook(name) {
+  function setLook(name, fromTap) {
     if (name !== 'led') { name = 'blue'; }
+    if (fromTap) { send({ a: 'look', v: name }); } // the laptop switches its wallpaper too, if it has the two pictures
     document.body.className = 'look-' + name;
     each(all('[data-look]'), function (b) { toggleClass(b, 'is-on', b.getAttribute('data-look') === name); });
     store('lp-look', name);
   }
   each(all('[data-look]'), function (b) {
-    b.addEventListener('click', function () { setLook(b.getAttribute('data-look')); });
+    onTap(b, function () { setLook(b.getAttribute('data-look'), true); });
   });
 
   /* ---------- press & hold ---------- */
@@ -836,6 +847,36 @@
       });
     });
   });
+
+  /* ---------- wallpaper: the laptop's own ---------- */
+  var wallEl = byId('wall');
+  var wallHash = load('lp-wh');
+
+  function showWall(url) {
+    if (!url) { return; }
+    var img = new Image();
+    img.onload = function () {
+      wallEl.style.backgroundImage = 'url(' + url + ')';
+      wallEl.classList.add('has-photo');
+    };
+    img.src = url;
+  }
+
+  function loadWall(hash) {
+    if (!hash || hash === wallHash) { return; }
+    if (DIRECT) {
+      wallHash = hash;
+      showWall('/api/wall?k=' + room + '&h=' + hash);
+      return;
+    }
+    xhr('GET', relayUrl('w.json'), null, function (ok, data) {
+      if (!ok || typeof data !== 'string' || data.indexOf('data:image/') !== 0) { return; }
+      wallHash = hash;
+      showWall(data);
+      store('lp-wall', data);  // so the next visit starts with it
+      store('lp-wh', hash);
+    });
+  }
 
   /* ---------- apps ---------- */
   var iconsHash = load('lp-ih');
@@ -1022,6 +1063,7 @@
     renderStats(data.stats || {});
     showDirectLink(data.lan);
     loadIcons(data.ih);
+    loadWall(data.wh);
   }
 
   function refreshState() {
@@ -1096,6 +1138,7 @@
   /* ---------- start ---------- */
   setLook(load('lp-look'));
   try { renderIcons(JSON.parse(load('lp-icons') || 'null')); } catch (e) { /* no cached icons yet */ }
+  if (!DIRECT) { showWall(load('lp-wall')); }
   tick();
   setInterval(tick, 5000);
   if (room && (DIRECT || db)) { paired(); } else { showPairing(); }

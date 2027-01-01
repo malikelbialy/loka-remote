@@ -13,8 +13,13 @@ def fput(path, val):
 def fget(path):
     return json.loads(urllib.request.urlopen('http://127.0.0.1:9100/'+path+'.json').read())
 fput('pair/ABCD2345',{'room':ROOM,'expires':9e15})
+from PIL import Image as _I
+import io as _io
+_b=_io.BytesIO(); _src='/tmp/lp-wall.jpg'
+_I.open(_src).save(_b,'JPEG') if os.path.exists(_src) else _I.new('RGB',(1366,768),(40,60,90)).save(_b,'JPEG')
+fput('rooms/'+ROOM+'/w','data:image/jpeg;base64,'+base64.b64encode(_b.getvalue()).decode())
 state={'vol':{'level':40,'muted':False},'mic':{'level':80,'muted':True},'bright':60,'media':{'title':'Blinding Lights','artist':'The Weeknd','app':'Spotify','playing':True},
- 'stats':{'cpu':23,'ram':61,'gpu_temp':64,'gpu_load':30,'battery':88,'plugged':True},'ih':'','lan':'http://192.168.1.7:8765/','n':1}
+ 'stats':{'cpu':23,'ram':61,'gpu_temp':64,'gpu_load':30,'battery':88,'plugged':True},'ih':'','wh':'w1','lan':'http://192.168.1.7:8765/','n':1}
 fput('rooms/'+ROOM+'/s',state)
 errors=[]
 try:
