@@ -45,14 +45,16 @@ $config = if (Test-Path $configFile) { Get-Content -Raw $configFile | ConvertFro
 $tries = 0
 while ($true) {
     if (++$tries -gt 5) { throw 'Could not reach the Firebase database.' }
-    if (-not $config -or -not $config.db) {
+    if (-not $config -or $null -eq $config.db) {
         Write-Host ''
         Write-Host '  Paste the Realtime Database link from Firebase' -ForegroundColor White
         Write-Host '  (looks like https://your-project-default-rtdb.firebaseio.com/)' -ForegroundColor DarkGray
+        Write-Host '  or just press Enter to use LokaPad on home Wi-Fi only (add Firebase later by running this again)' -ForegroundColor DarkGray
         $answer = Read-Host '  Link'
-        if (-not $answer) { continue }
-        $config = [pscustomobject]@{ db = (ConvertTo-DatabaseHost $answer); room = $(if ($config -and $config.room) { $config.room } else { New-Secret 32 }) }
+        $db = if ($answer) { ConvertTo-DatabaseHost $answer } else { '' }
+        $config = [pscustomobject]@{ db = $db; room = $(if ($config -and $config.room) { $config.room } else { New-Secret 32 }) }
     }
+    if ($config.db -eq '') { break }  # Wi-Fi only
     try {
         $scheme = if ($config.db -match '^(127\.0\.0\.1|localhost):') { 'http://' } else { 'https://' }  # http only for the test double
         Invoke-RestMethod -Method Put -Uri ($scheme + $config.db + '/rooms/' + $config.room + '/t.json') -Body '{".sv":"timestamp"}' -ContentType 'application/json' -TimeoutSec 15 | Out-Null

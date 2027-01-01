@@ -16,9 +16,12 @@ $expires = [DateTimeOffset]::UtcNow.AddMinutes($minutes).ToUnixTimeMilliseconds(
 $codeFile = Join-Path $Dir 'pair-code.txt'
 Set-Content -Path $codeFile -Value ($code + '|' + $expires) -NoNewline
 $scheme = if ($config.db -match '^(127\.0\.0\.1|localhost):') { 'http://' } else { 'https://' }  # http only for the test double
+$relay = [bool]$config.db
 $pairUrl = $scheme + $config.db + '/pair/' + $code + '.json'
-$body = @{ room = $config.room; expires = $expires } | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Put -Uri $pairUrl -Body $body -ContentType 'application/json' -TimeoutSec 15 | Out-Null
+if ($relay) {
+    $body = @{ room = $config.room; expires = $expires } | ConvertTo-Json -Compress
+    Invoke-RestMethod -Method Put -Uri $pairUrl -Body $body -ContentType 'application/json' -TimeoutSec 15 | Out-Null
+}
 
 $ip = $null
 try {
@@ -31,12 +34,16 @@ try {
 $project = $config.db -replace '-default-rtdb\.firebaseio\.com$', ''
 Write-Host ''
 Write-Host '  On the iPad, open:' -ForegroundColor Gray
-Write-Host '    malikelbialy.github.io/loka-remote/lokapad' -ForegroundColor White
-Write-Host ('  Database:  ' + $project) -ForegroundColor Gray
+if ($relay) {
+    Write-Host '    malikelbialy.github.io/loka-remote/lokapad' -ForegroundColor White
+    Write-Host ('  Database:  ' + $project) -ForegroundColor Gray
+} else {
+    Write-Host ('    http://' + $ip + ':8765') -ForegroundColor White
+}
 Write-Host ''
 Write-Host ('  Code:  ' + $code.Substring(0, 4) + ' ' + $code.Substring(4)) -ForegroundColor Yellow
 Write-Host ''
-if ($ip) {
+if ($ip -and $relay) {
     Write-Host ('  Same code also works on home Wi-Fi at  http://' + $ip + ':8765') -ForegroundColor DarkGray
 }
 Write-Host ('  The code works for ' + $minutes + ' minutes, once.') -ForegroundColor DarkGray
@@ -47,10 +54,10 @@ $paired = $false
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 2
     $stillThere = $true
-    try { $stillThere = $null -ne (Invoke-RestMethod -Uri $pairUrl -TimeoutSec 10) } catch { }
+    if ($relay) { try { $stillThere = $null -ne (Invoke-RestMethod -Uri $pairUrl -TimeoutSec 10) } catch { } }
     if (-not $stillThere -or -not (Test-Path $codeFile)) { $paired = $true; break }
 }
-try { Invoke-RestMethod -Method Delete -Uri $pairUrl -TimeoutSec 10 | Out-Null } catch { }
+if ($relay) { try { Invoke-RestMethod -Method Delete -Uri $pairUrl -TimeoutSec 10 | Out-Null } catch { } }
 Remove-Item $codeFile -ErrorAction SilentlyContinue
 
 if ($paired) {
