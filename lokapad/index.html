@@ -1142,29 +1142,17 @@
     toggleClass(releaseBtn, 'is-hidden', !any);
   }
 
-  var LONG_PRESS_LOCK_MS = 700;   // keep a key down this long and it stays down after you let go
-
   each(all('[data-key]'), function (el) {
     var name = el.getAttribute('data-key');
-    var lockTimer = null;
     el.addEventListener(PRESS, function (e) {
       e.preventDefault();
       if (held[name] && held[name].latched) { keyUp(name); return; }   // a locked key: tap to let go
       if (latchMode) { keyDown(name, true); return; }
       if (!held[name]) { keyDown(name, false); }
-      clearTimeout(lockTimer);
-      lockTimer = setTimeout(function () {
-        if (held[name] && !held[name].latched) {
-          held[name].latched = true;
-          el.classList.add('is-latched');
-          renderRelease();
-        }
-      }, LONG_PRESS_LOCK_MS);
     }, ACTIVE);
     each(RELEASES, function (type) {
       el.addEventListener(type, function (e) {
         e.preventDefault();
-        clearTimeout(lockTimer);
         if (held[name] && !held[name].latched) { keyUp(name); }
       }, ACTIVE);
     });

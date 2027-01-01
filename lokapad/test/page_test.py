@@ -66,19 +66,12 @@ try:
     seen=[(k,s_) for k,s_,q in cmds]
     assert seen[0]==('W',1) and ('Space',1) in seen and ('Space',0) in seen and ('W',0) in seen, seen
     assert seen.index(('W',0)) < seen.index(('Space',0)), seen
-    # long press locks a key, a tap lets it go
-    fput('rooms/'+ROOM+'/c',None)
-    d=box('[data-key=D]')
-    touch('touchStart',[{'x':d['x']+20,'y':d['y']+20,'id':3}]); time.sleep(0.9); touch('touchEnd',[{'x':d['x']+20,'y':d['y']+20,'id':3}]); time.sleep(1.3)
-    assert 'is-latched' in pg.get_attribute('[data-key=D]','class'), 'long press did not lock D'
-    pg.tap('[data-key=D]'); time.sleep(0.5)
-    dl=[(v['k'],v['s']) for k,v in sorted((fget('rooms/'+ROOM+'/c') or {}).items())]; print('long press:', dl)
-    assert dl[0]==('D',1) and dl[-1]==('D',0) and ('D',0) not in dl[:-1], dl
     # lock mode
     fput('rooms/'+ROOM+'/c',None)
     pg.tap('#lock-btn'); time.sleep(0.2)
     assert pg.inner_text('#lock-btn .sub')=='on', 'hold lock did not turn on'
-    pg.tap('[data-key=W]'); time.sleep(0.4)
+    pg.tap('[data-key=W]'); time.sleep(1.4)
+    assert 'is-latched' in pg.get_attribute('[data-key=W]','class'), 'W should stay locked'
     pg.screenshot(path=SHOTS+'/5-lock.png')
     pg.tap('#release-btn'); time.sleep(0.8)
     pg.tap('#lock-btn'); time.sleep(0.2)
