@@ -1,5 +1,5 @@
 {
-  "version": "4",
+  "version": "5",
   "files": [
     { "from": "agent/LokaPad.ps1", "to": "LokaPad.ps1" },
     { "from": "agent/agent.cs", "to": "agent.cs" },

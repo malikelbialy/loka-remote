@@ -74,6 +74,7 @@ namespace LokaPad
             Background(WallpaperLoop);
             Background(MonitorLoop);
             Background(IconLoop);
+            Background(UpdateLoop);
             Background(KeyWatchdog);
             Background(LocalServer);
             if (relayBase != null)
@@ -143,26 +144,57 @@ namespace LokaPad
                     ThreadPool.QueueUserWorkItem(delegate { SetBrightness(value); });
                     break;
                 case "power":
-                    Power(Str(cmd, "d"));
-                    break;
+                    return Power(Str(cmd, "d"));
+                case "ram":
+                    return Memory.Free();
+                case "appvol":
+                    return Mixer.SetLevel(Str(cmd, "p"), Int(cmd, "v", -1));
+                case "appmute":
+                    return Mixer.ToggleMute(Str(cmd, "p"));
                 case "look":
                     string look = Str(cmd, "v");
                     ThreadPool.QueueUserWorkItem(delegate { SetLook(look); });
                     break;
                 case "app":
-                    string name = Str(cmd, "n");
-                    ThreadPool.QueueUserWorkItem(delegate { Apps.Open(name); });
-                    break;
+                    return Apps.Open(Str(cmd, "n"));
             }
             return null;
         }
 
-        static void Power(string what)
+        public static Dictionary<string, object> Result(bool ok, string error)
         {
-            if (what == "lock") Native.LockWorkStation();
-            else if (what == "screenshot") Native.Screenshot();
-            else if (what == "sleep") Later(delegate { Native.SetSuspendState(false, false, false); });
-            else if (what == "shutdown") Later(delegate { Start("shutdown", "/s /t 0"); });
+            Dictionary<string, object> r = new Dictionary<string, object>();
+            r["ok"] = ok;
+            if (!ok) r["error"] = error;
+            return r;
+        }
+
+        static Dictionary<string, object> Power(string what)
+        {
+            switch (what)
+            {
+                case "lock":
+                    return Result(Native.LockWorkStation(), "Windows refused to lock");
+                case "screenshot":
+                    Native.Screenshot();
+                    return Result(true, null);
+                case "wake":
+                    Native.WakeScreen();
+                    return Result(true, null);
+                case "screen-off":
+                    Later(Native.ScreenOff);
+                    return Result(true, null);
+                case "sleep":
+                    Later(Native.Sleep);
+                    return Result(true, null);
+                case "restart":
+                    Later(delegate { Start("shutdown", "/r /t 0"); });
+                    return Result(true, null);
+                case "shutdown":
+                    Later(delegate { Start("shutdown", "/s /t 0"); });
+                    return Result(true, null);
+            }
+            return Result(false, "unknown");
         }
 
         static void Later(ThreadStart action)
@@ -208,6 +240,8 @@ namespace LokaPad
             state["media"] = Media(reading.ContainsKey("media") ? reading["media"] as Dictionary<string, object> : null);
             state["stats"] = stats;
             state["ih"] = iconsHash;
+            state["apps"] = Apps.Installed();
+            state["mix"] = Mixer.Sessions();
             state["wh"] = wallpaperHash;
             lock (lookHashes) state["lh"] = new Dictionary<string, object>(lookHashes);
             string ip = LanIp();
@@ -280,6 +314,7 @@ namespace LokaPad
             while (true)
             {
                 ImportLooks();
+                MakeLooksFromWallpaper();
                 RefreshLooks();
                 RefreshWallpaper();
                 Thread.Sleep(WallpaperCheckMs);
@@ -367,12 +402,78 @@ namespace LokaPad
             foreach (string look in Looks)
             {
                 string found = Path.Combine(downloads, "lokapad-" + look + ".jpg");
-                if (LookFile(look) != null || !File.Exists(found)) continue;
+                string have = LookFile(look);
+                if (!File.Exists(found) || (have != null && File.GetLastWriteTimeUtc(have) >= File.GetLastWriteTimeUtc(found))) continue;
+                if (have != null) File.Delete(have);
                 Directory.CreateDirectory(Path.Combine(home, "looks"));
-                File.Copy(found, Path.Combine(home, "looks\\" + look + ".jpg"));
+                File.Copy(found, Path.Combine(home, "looks\\" + look + ".jpg"), true);
+                File.SetLastWriteTimeUtc(Path.Combine(home, "looks\\" + look + ".jpg"), DateTime.UtcNow);
                 Log("look picture " + look + " taken from Downloads");
             }
         }
+
+        static readonly Dictionary<string, int[]> LookTints = new Dictionary<string, int[]>
+        {
+            { "blue", new[] { 79, 179, 255 } },   // Goku blue
+            { "led", new[] { 255, 226, 189 } },   // the desk LED, #FFE2BD
+        };
+
+        // With no pictures for the looks yet, both are made from the current wallpaper:
+        // dark parts stay dark, bright parts glow in the look's colour.
+        static void MakeLooksFromWallpaper()
+        {
+            if (LookFile("blue") != null && LookFile("led") != null) return;
+            string source = CurrentWallpaperFile();
+            if (source == null) return;
+            Directory.CreateDirectory(Path.Combine(home, "looks"));
+            using (Image original = Image.FromStream(new MemoryStream(File.ReadAllBytes(source))))
+            {
+                int w = Math.Min(2560, original.Width);
+                int h = (int)Math.Round(original.Height * (double)w / original.Width);
+                foreach (string look in Looks)
+                {
+                    if (LookFile(look) != null) continue;
+                    using (Bitmap picture = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+                    {
+                        using (Graphics g = Graphics.FromImage(picture))
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.DrawImage(original, 0, 0, w, h);
+                        }
+                        Tint(picture, LookTints[look]);
+                        picture.Save(Path.Combine(home, "looks\\" + look + ".jpg"), ImageFormat.Jpeg);
+                    }
+                    Log("look " + look + " made from the wallpaper");
+                }
+            }
+        }
+
+        static void Tint(Bitmap picture, int[] rgb)
+        {
+            Rectangle area = new Rectangle(0, 0, picture.Width, picture.Height);
+            BitmapData data = picture.LockBits(area, ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
+            byte[] px = new byte[data.Stride * data.Height];
+            Marshal.Copy(data.Scan0, px, 0, px.Length);
+            for (int y = 0; y < data.Height; y++)
+            {
+                int row = y * data.Stride;
+                for (int x = 0; x < data.Width; x++)
+                {
+                    int i = row + x * 3;
+                    double l = (0.0722 * px[i] + 0.7152 * px[i + 1] + 0.2126 * px[i + 2]) / 255.0;
+                    double glow = Math.Pow(l, 1.15);
+                    // highlights lean towards white so the colour stays soft, like a lamp
+                    double white = Math.Max(0, l - 0.75) * 2.4;
+                    px[i] = Clamp(rgb[2] * glow + 255 * white * glow);
+                    px[i + 1] = Clamp(rgb[1] * glow + 255 * white * glow);
+                    px[i + 2] = Clamp(rgb[0] * glow + 255 * white * glow);
+                }
+            }
+            Marshal.Copy(px, 0, data.Scan0, px.Length);
+            picture.UnlockBits(data);
+        }
+
+        static byte Clamp(double v) { return (byte)Math.Max(0, Math.Min(255, Math.Round(v))); }
 
         static readonly Dictionary<string, DateTime> lookStamps = new Dictionary<string, DateTime>();
 
@@ -412,12 +513,13 @@ namespace LokaPad
         {
             while (true)
             {
-                string dir = Path.Combine(home, "icons");
+                Apps.Detect();
+                string dir = Path.Combine(home, "icons2");
                 Directory.CreateDirectory(dir);
                 Dictionary<string, List<string>> missing = new Dictionary<string, List<string>>();
-                foreach (KeyValuePair<string, List<string>> app in Apps.IconSources())
-                    if (!File.Exists(Path.Combine(dir, app.Key + ".png")) && app.Value.Count > 0)
-                        missing[app.Key] = app.Value;
+                foreach (KeyValuePair<string, string> app in Apps.Targets())
+                    if (!File.Exists(Path.Combine(dir, app.Key + ".png")))
+                        missing[app.Key] = new List<string> { app.Value };
 
                 if (missing.Count > 0)
                 {
@@ -437,11 +539,11 @@ namespace LokaPad
                 }
 
                 Dictionary<string, string> urls = new Dictionary<string, string>();
-                foreach (string name in Apps.Names)
+                foreach (KeyValuePair<string, string> app in Apps.Targets())
                 {
-                    string png = Path.Combine(dir, name + ".png");
+                    string png = Path.Combine(dir, app.Key + ".png");
                     if (File.Exists(png))
-                        urls[name] = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(png));
+                        urls[app.Key] = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(png));
                 }
                 string json = Json.Serialize(urls);
                 string hash = ShortHash(Encoding.UTF8.GetBytes(json));
@@ -452,6 +554,34 @@ namespace LokaPad
                     iconsHash = hash;
                 }
                 Thread.Sleep(IconCheckMs);
+            }
+        }
+
+        // ------------------------------------------------------------------ self-update
+
+        // Every 15 minutes: if the site has a newer LokaPad, start the launcher (which downloads it) and step aside.
+        static void UpdateLoop()
+        {
+            while (true)
+            {
+                Thread.Sleep(15 * 60 * 1000);
+                if (Environment.GetEnvironmentVariable("LOKAPAD_NO_UPDATE") == "1") continue;
+                try
+                {
+                    WebClient web = new WebClient();
+                    string manifest = web.DownloadString("https://malikelbialy.github.io/loka-remote/lokapad/manifest.json?t=" + DateTime.UtcNow.Ticks);
+                    string latest = Str(Json.Deserialize<Dictionary<string, object>>(manifest), "version");
+                    string mine = File.ReadAllText(Path.Combine(home, "version.txt")).Trim();
+                    if (latest == null || latest == mine) continue;
+                    Log("newer version " + latest + " found, restarting");
+                    ProcessStartInfo info = new ProcessStartInfo("powershell.exe",
+                        "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + Path.Combine(home, "LokaPad.ps1") + "\"");
+                    info.UseShellExecute = false;
+                    info.CreateNoWindow = true;
+                    Process.Start(info);
+                    Environment.Exit(0);
+                }
+                catch (Exception e) { Log("update check: " + e.Message); }
             }
         }
 
@@ -904,71 +1034,305 @@ namespace LokaPad
 
     public static class Apps
     {
-        public static readonly string[] Names = { "steam", "epic", "whatsapp", "discord", "chrome" };
-        const string WhatsAppId = "shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
-
-        public static void Open(string name)
+        // name, label, Start menu shortcut names, Microsoft Store package + app id
+        static readonly string[][] Known =
         {
-            try
+            new[] { "steam", "Steam", "Steam.lnk", "" },
+            new[] { "epic", "Epic Games", "Epic Games Launcher.lnk", "" },
+            new[] { "whatsapp", "WhatsApp", "WhatsApp.lnk", "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App" },
+            new[] { "discord", "Discord", "Discord.lnk", "" },
+            new[] { "chrome", "Chrome", "Google Chrome.lnk", "" },
+            new[] { "spotify", "Spotify", "Spotify.lnk", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify" },
+            new[] { "vscode", "VS Code", "Visual Studio Code.lnk", "" },
+            new[] { "obs", "OBS", "OBS Studio.lnk|OBS Studio (64bit).lnk", "" },
+            new[] { "telegram", "Telegram", "Telegram.lnk", "TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm!Telegram.TelegramDesktop.Store" },
+        };
+
+        static readonly object Lock = new object();
+        static Dictionary<string, string> targets = new Dictionary<string, string>();  // name -> .lnk path or shell:AppsFolder id
+
+        // Finds the apps that are really installed, the same way the Start menu does.
+        public static void Detect()
+        {
+            Dictionary<string, string> shortcuts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in new[] {
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) })
             {
-                string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
-                if (name == "steam") Shell("steam://open/main");
-                else if (name == "epic") Shell("com.epicgames.launcher://store");
-                else if (name == "whatsapp") Shell("whatsapp://");
-                else if (name == "chrome") Shell("chrome");
-                else if (name == "discord")
+                try
                 {
-                    string updater = Path.Combine(local, "Discord\\Update.exe");
-                    if (File.Exists(updater)) Agent.Start(updater, "--processStart Discord.exe");
-                    else Shell("discord://");
+                    if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
+                    foreach (string lnk in Directory.GetFiles(root, "*.lnk", SearchOption.AllDirectories))
+                        if (!shortcuts.ContainsKey(Path.GetFileName(lnk))) shortcuts[Path.GetFileName(lnk)] = lnk;
                 }
+                catch (Exception e) { Agent.Log("start menu: " + e.Message); }
             }
-            catch (Exception e) { Agent.Log("open " + name + ": " + e.Message); }
-        }
+            string packages = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "Packages");
 
-        static void Shell(string target)
-        {
-            ProcessStartInfo info = new ProcessStartInfo(target);
-            info.UseShellExecute = true;
-            Process.Start(info);
-        }
-
-        public static Dictionary<string, List<string>> IconSources()
-        {
-            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
-            string pf = Environment.GetEnvironmentVariable("ProgramFiles") ?? "C:\\Program Files";
-            string pf86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)") ?? "C:\\Program Files (x86)";
-            string epic = "Epic Games\\Launcher\\Portal\\Binaries";
-            string chromeKey = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe";
-
-            Dictionary<string, string[]> candidates = new Dictionary<string, string[]>();
-            candidates["steam"] = new[] { Registry("HKCU", "Software\\Valve\\Steam", "SteamExe"), Path.Combine(pf86, "Steam\\steam.exe") };
-            candidates["epic"] = new[] { Path.Combine(pf86, epic + "\\Win64\\EpicGamesLauncher.exe"), Path.Combine(pf, epic + "\\Win64\\EpicGamesLauncher.exe") };
-            candidates["discord"] = new[] { Path.Combine(local, "Discord\\app.ico"), Path.Combine(local, "Discord\\Update.exe") };
-            candidates["chrome"] = new[] { Registry("HKLM", chromeKey, ""), Registry("HKCU", chromeKey, ""),
-                Path.Combine(pf, "Google\\Chrome\\Application\\chrome.exe"), Path.Combine(local, "Google\\Chrome\\Application\\chrome.exe") };
-
-            Dictionary<string, List<string>> found = new Dictionary<string, List<string>>();
-            foreach (KeyValuePair<string, string[]> app in candidates)
+            Dictionary<string, string> found = new Dictionary<string, string>();
+            foreach (string[] app in Known)
             {
-                List<string> existing = new List<string>();
-                foreach (string p in app.Value)
-                    if (!string.IsNullOrEmpty(p) && File.Exists(p)) existing.Add(Path.GetFullPath(p.Replace('/', '\\')));
-                found[app.Key] = existing;
+                string target = null;
+                foreach (string lnk in app[2].Split('|'))
+                    if (target == null && shortcuts.ContainsKey(lnk)) target = shortcuts[lnk];
+                if (target == null && app[3].Length > 0 && Directory.Exists(Path.Combine(packages, app[3].Split('!')[0])))
+                    target = "shell:AppsFolder\\" + app[3];
+                if (target != null) found[app[0]] = target;
             }
-            found["whatsapp"] = new List<string> { WhatsAppId }; // Store app: the shell draws its icon
-            return found;
+            lock (Lock) targets = found;
         }
 
-        static string Registry(string hive, string key, string name)
+        public static Dictionary<string, string> Targets()
+        {
+            lock (Lock) return new Dictionary<string, string>(targets);
+        }
+
+        public static List<object> Installed()
+        {
+            Dictionary<string, string> t = Targets();
+            List<object> list = new List<object>();
+            foreach (string[] app in Known)
+            {
+                if (!t.ContainsKey(app[0])) continue;
+                Dictionary<string, object> a = new Dictionary<string, object>();
+                a["n"] = app[0];
+                a["label"] = app[1];
+                list.Add(a);
+            }
+            return list;
+        }
+
+        public static Dictionary<string, object> Open(string name)
+        {
+            string target;
+            if (name == null || !Targets().TryGetValue(name, out target)) return Agent.Result(false, "not installed");
+            try
+            {
+                ProcessStartInfo info = target.StartsWith("shell:")
+                    ? new ProcessStartInfo("explorer.exe", target)
+                    : new ProcessStartInfo(target);
+                info.UseShellExecute = true;
+                Process.Start(info);
+                return Agent.Result(true, null);
+            }
+            catch (Exception e)
+            {
+                Agent.Log("open " + name + ": " + e.Message);
+                return Agent.Result(false, e.Message);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------- memory
+
+    public static class Memory
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        class MEMORYSTATUSEX
+        {
+            public uint dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX status);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("psapi.dll")]
+        static extern bool EmptyWorkingSet(IntPtr process);
+
+        const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, PROCESS_SET_QUOTA = 0x0100;
+
+        static ulong Available()
+        {
+            MEMORYSTATUSEX s = new MEMORYSTATUSEX();
+            GlobalMemoryStatusEx(s);
+            return s.ullAvailPhys;
+        }
+
+        // Asks every app it may touch to hand back memory it isn't using right now (like RAM cleaner apps do).
+        public static Dictionary<string, object> Free()
+        {
+            ulong before = Available();
+            int trimmed = 0;
+            foreach (Process p in Process.GetProcesses())
+            {
+                try
+                {
+                    IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, p.Id);
+                    if (h == IntPtr.Zero) continue;
+                    if (EmptyWorkingSet(h)) trimmed++;
+                    CloseHandle(h);
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            Thread.Sleep(1500);
+            long freed = (long)Available() - (long)before;
+            Dictionary<string, object> r = Agent.Result(true, null);
+            r["mb"] = Math.Max(0, freed / (1024 * 1024));
+            r["apps"] = trimmed;
+            Agent.Log("freed " + r["mb"] + " MB from " + trimmed + " apps");
+            return r;
+        }
+    }
+
+    // ---------------------------------------------------------------------- sound per app
+
+    public static class Mixer
+    {
+        [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioSessionManager2
+        {
+            [PreserveSig] int GetAudioSessionControl(IntPtr group, int flags, out IntPtr control);
+            [PreserveSig] int GetSimpleAudioVolume(IntPtr group, int flags, out IntPtr volume);
+            [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+        }
+
+        [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioSessionEnumerator
+        {
+            [PreserveSig] int GetCount(out int count);
+            [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
+        }
+
+        [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioSessionControl2
+        {
+            [PreserveSig] int GetState(out int state);
+            [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+            [PreserveSig] int SetDisplayName(string name, IntPtr context);
+            [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+            [PreserveSig] int SetIconPath(string path, IntPtr context);
+            [PreserveSig] int GetGroupingParam(out Guid group);
+            [PreserveSig] int SetGroupingParam(ref Guid group, IntPtr context);
+            [PreserveSig] int RegisterAudioSessionNotification(IntPtr events);
+            [PreserveSig] int UnregisterAudioSessionNotification(IntPtr events);
+            [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+            [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+            [PreserveSig] int GetProcessId(out uint pid);
+            [PreserveSig] int IsSystemSoundsSession();
+        }
+
+        [Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface ISimpleAudioVolume
+        {
+            [PreserveSig] int SetMasterVolume(float level, IntPtr context);
+            [PreserveSig] int GetMasterVolume(out float level);
+            [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, IntPtr context);
+            [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+        }
+
+        const int AudioSessionStateExpired = 2;
+
+        class Session { public string Key; public string Name; public ISimpleAudioVolume Volume; }
+
+        static List<Session> All()
+        {
+            List<Session> list = new List<Session>();
+            object manager = Audio.Activate(Audio.Render, typeof(IAudioSessionManager2).GUID);
+            IAudioSessionManager2 sessionManager = manager as IAudioSessionManager2;
+            if (sessionManager == null) return list;
+            IAudioSessionEnumerator sessions;
+            if (sessionManager.GetSessionEnumerator(out sessions) != 0 || sessions == null) return list;
+            int count;
+            sessions.GetCount(out count);
+            for (int i = 0; i < count; i++)
+            {
+                IAudioSessionControl2 control;
+                if (sessions.GetSession(i, out control) != 0 || control == null) continue;
+                int state;
+                control.GetState(out state);
+                if (state == AudioSessionStateExpired) continue;
+                Session s = new Session();
+                s.Volume = control as ISimpleAudioVolume;
+                if (s.Volume == null) continue;
+                if (control.IsSystemSoundsSession() == 0) { s.Key = "system"; s.Name = "System sounds"; }
+                else
+                {
+                    uint pid;
+                    control.GetProcessId(out pid);
+                    try
+                    {
+                        using (Process p = Process.GetProcessById((int)pid))
+                        {
+                            s.Key = p.ProcessName.ToLowerInvariant();
+                            s.Name = FriendlyName(p);
+                        }
+                    }
+                    catch { continue; }
+                }
+                list.Add(s);
+            }
+            return list;
+        }
+
+        static string FriendlyName(Process p)
         {
             try
             {
-                Microsoft.Win32.RegistryKey root = hive == "HKLM" ? Microsoft.Win32.Registry.LocalMachine : Microsoft.Win32.Registry.CurrentUser;
-                using (Microsoft.Win32.RegistryKey k = root.OpenSubKey(key))
-                    return k == null ? null : k.GetValue(name) as string;
+                string description = p.MainModule.FileVersionInfo.FileDescription;
+                if (!string.IsNullOrEmpty(description) && description.Length <= 28) return description;
             }
-            catch { return null; }
+            catch { }
+            string n = p.ProcessName;
+            return n.Length == 0 ? "App" : char.ToUpperInvariant(n[0]) + n.Substring(1);
+        }
+
+        // one row per app (Chrome's many tabs count as one), loudest setting first
+        public static List<object> Sessions()
+        {
+            List<object> rows = new List<object>();
+            try
+            {
+                Dictionary<string, Dictionary<string, object>> byApp = new Dictionary<string, Dictionary<string, object>>();
+                foreach (Session s in All())
+                {
+                    if (byApp.ContainsKey(s.Key)) continue;
+                    float level; bool muted;
+                    s.Volume.GetMasterVolume(out level);
+                    s.Volume.GetMute(out muted);
+                    Dictionary<string, object> row = new Dictionary<string, object>();
+                    row["p"] = s.Key;
+                    row["name"] = s.Name;
+                    row["level"] = (int)Math.Round(level * 100);
+                    row["muted"] = muted;
+                    byApp[s.Key] = row;
+                }
+                foreach (Dictionary<string, object> row in byApp.Values) if ((string)row["p"] != "system") rows.Add(row);
+                if (byApp.ContainsKey("system")) rows.Add(byApp["system"]);
+            }
+            catch (Exception e) { Agent.Log("mixer: " + e.Message); }
+            return rows;
+        }
+
+        public static Dictionary<string, object> SetLevel(string key, int level)
+        {
+            if (key == null || level < 0) return Agent.Result(false, "bad value");
+            int changed = 0;
+            foreach (Session s in All())
+                if (s.Key == key) { s.Volume.SetMasterVolume(Math.Min(100, level) / 100f, IntPtr.Zero); changed++; }
+            return Agent.Result(changed > 0, "that app isn't playing sound now");
+        }
+
+        public static Dictionary<string, object> ToggleMute(string key)
+        {
+            List<Session> matching = All().FindAll(delegate (Session s) { return s.Key == key; });
+            if (matching.Count == 0) return Agent.Result(false, "that app isn't playing sound now");
+            bool muted;
+            matching[0].Volume.GetMute(out muted);
+            foreach (Session s in matching) s.Volume.SetMute(!muted, IntPtr.Zero);
+            Dictionary<string, object> r = Agent.Result(true, null);
+            r["muted"] = !muted;
+            return r;
         }
     }
 
@@ -1012,15 +1376,19 @@ namespace LokaPad
             [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
         }
 
-        static IAudioEndpointVolume Endpoint(int flow)
+        public static object Activate(int flow, Guid iid)
         {
             IMMDeviceEnumerator devices = (IMMDeviceEnumerator)new MMDeviceEnumerator();
             IMMDevice device;
             if (devices.GetDefaultAudioEndpoint(flow, 0, out device) != 0 || device == null) return null;
-            Guid iid = typeof(IAudioEndpointVolume).GUID;
             object endpoint;
             if (device.Activate(ref iid, 23, IntPtr.Zero, out endpoint) != 0) return null;
-            return endpoint as IAudioEndpointVolume;
+            return endpoint;
+        }
+
+        static IAudioEndpointVolume Endpoint(int flow)
+        {
+            return Activate(flow, typeof(IAudioEndpointVolume).GUID) as IAudioEndpointVolume;
         }
 
         public static Dictionary<string, object> Read(int flow)
@@ -1094,7 +1462,64 @@ namespace LokaPad
         }
 
         [DllImport("powrprof.dll")]
-        public static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+        static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LUID_AND_ATTRIBUTES { public long Luid; public uint Attributes; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct TOKEN_PRIVILEGES { public uint Count; public LUID_AND_ATTRIBUTES Privilege; }
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TOKEN_PRIVILEGES state, int length, IntPtr previous, IntPtr returned);
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+
+        [DllImport("user32.dll")]
+        static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint flags);
+
+        static void EnableShutdownPrivilege()
+        {
+            IntPtr token;
+            if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) return; // ADJUST_PRIVILEGES | QUERY
+            TOKEN_PRIVILEGES tp = new TOKEN_PRIVILEGES();
+            tp.Count = 1;
+            tp.Privilege.Attributes = 2; // enabled
+            LookupPrivilegeValue(null, "SeShutdownPrivilege", out tp.Privilege.Luid);
+            AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        public static void Sleep()
+        {
+            EnableShutdownPrivilege();
+            // Laptops with Modern Standby refuse this call; turning the screen off puts them to sleep instead.
+            if (!SetSuspendState(false, false, false)) ScreenOff();
+        }
+
+        public static void ScreenOff()
+        {
+            PostMessage(new IntPtr(0xFFFF), 0x0112, new IntPtr(0xF170), new IntPtr(2)); // SC_MONITORPOWER, off
+        }
+
+        // Turns the screen back on (from "Screen off", or dimmed): a tiny mouse nudge, like touching the mouse.
+        public static void WakeScreen()
+        {
+            SetThreadExecutionState(0x2); // ES_DISPLAY_REQUIRED
+            INPUT[] move = new INPUT[2];
+            move[0].type = 0; move[0].u.mi.dx = 1; move[0].u.mi.dwFlags = 0x1;   // MOUSEEVENTF_MOVE
+            move[1].type = 0; move[1].u.mi.dx = -1; move[1].u.mi.dwFlags = 0x1;
+            SendInput(2, move, Marshal.SizeOf(typeof(INPUT)));
+        }
 
         public static void SendKey(ushort scanCode, uint flags)
         {

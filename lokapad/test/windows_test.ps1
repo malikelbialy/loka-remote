@@ -85,6 +85,20 @@ Fb POST "rooms/$room/c" @{ a = 'vol'; d = 'up' } | Out-Null
 Fb POST "rooms/$room/c" @{ a = 'mute'; t = 'mic' } | Out-Null
 Start-Sleep 2
 
+# apps, RAM, screen, per-app sound
+Check (Wait-Until { (Fb GET "rooms/$room/s").apps.n -contains 'chrome' } 30) 'installed apps are found (Chrome on this runner)'
+$opened = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"app","n":"chrome"}'
+Check ($opened.ok -eq $true) 'Chrome opens from its Start menu shortcut'
+$missing = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"app","n":"telegram"}'
+Check ($missing.ok -eq $false) 'an app that is not installed says so'
+$ram = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"ram"}'
+Check ($ram.ok -eq $true -and $ram.apps -gt 0) ("free RAM trims apps (" + $ram.apps + " apps, " + $ram.mb + " MB)")
+$wake = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"power","d":"wake"}'
+Check ($wake.ok -eq $true) 'wake screen'
+$lock = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8765/api/cmd?k=$room" -Body '{"a":"appvol","p":"nothing-here","v":50}'
+Check ($lock.ok -eq $false) 'per-app volume answers for an app without sound'
+Check (Wait-Until { (Get-ChildItem (Join-Path $dir 'icons2') -Filter *.png -ErrorAction SilentlyContinue).Count -gt 0 } 60) 'real app icons extracted from the shortcuts'
+
 # direct mode on the LAN port
 $web = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/
 Check ($web.Content -like '*LokaPad*') 'direct page is served'

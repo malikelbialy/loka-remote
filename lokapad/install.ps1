@@ -41,6 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw 'download failed' }
 
 Step '[3/4] Connecting to your Firebase database...'
 $configFile = Join-Path $Dir 'config.json'
+$wasPaired = Test-Path $configFile
 $config = if (Test-Path $configFile) { Get-Content -Raw $configFile | ConvertFrom-Json } else { $null }
 $tries = 0
 while ($true) {
@@ -89,4 +90,8 @@ Write-Host '  LokaPad is running and will start by itself with Windows.' -Foregr
 Write-Host '  If Windows asks whether PowerShell may use the network, allow Private networks:' -ForegroundColor DarkGray
 Write-Host '  that is the faster direct mode for game keys on home Wi-Fi.' -ForegroundColor DarkGray
 # a separate PowerShell with Bypass, so a locked execution policy doesn't stop it (nothing machine-wide changes)
-if ($env:LOKAPAD_CI -ne '1') { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'pair.ps1') }
+if ($wasPaired) {
+    Write-Host '  Your iPad stays connected. For a new code, open "Pair LokaPad" on the desktop.' -ForegroundColor Green
+} elseif ($env:LOKAPAD_CI -ne '1') {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'pair.ps1')
+}

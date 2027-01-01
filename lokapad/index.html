@@ -211,11 +211,26 @@
   .app-name { display: block; font-size: 16px; font-weight: 600; }
   .app-state { display: block; height: 16px; margin-top: 2px; font-size: 12px; opacity: .75; }
   .app.is-failed .app-state { color: #ffb3aa; opacity: 1; }
-  .mark-steam    { background: #1b2838; color: #66c0f4; }
-  .mark-epic     { background: #f2f2f2; color: #121212; }
-  .mark-whatsapp { background: #25d366; color: #fff; }
-  .mark-discord  { background: #5865f2; color: #fff; }
-  .mark-chrome   { background: #fff; color: #1a73e8; }
+
+  .dock-empty { margin: 30px 0 20px; font-size: 15px; opacity: .6; }
+  .dock.is-many .app { width: 118px; margin: 0 5px; }
+
+  /* sound by app */
+  .mix-list { -webkit-flex: 1; flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px 22px; }
+  .mix-empty { margin: 40px auto; max-width: 420px; text-align: center; font-size: 16px; line-height: 1.5; opacity: .7; }
+  .mix-row {
+    display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center;
+    height: 78px; border-bottom: 1px solid rgba(255,255,255,.08);
+  }
+  .mix-row:last-child { border-bottom: 0; }
+  .mix-name { width: 210px; font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mix-name small { display: block; font-size: 13px; font-weight: 400; opacity: .6; margin-top: 2px; }
+  .mix-row .step { width: 56px; height: 56px; line-height: 56px; font-size: 30px; border-radius: 16px; }
+  .mix-row .meter { height: 56px; }
+  .mix-row .meter-track { top: 24px; }
+  .mix-mute { width: 96px; height: 44px; margin-left: 14px; border-radius: 14px; background: rgba(255,255,255,.08); font-size: 14px; font-weight: 600; }
+  .mix-mute.is-off { background: rgba(255, 107, 94, .28); color: #ffd6d1; }
+  .mix-row.is-muted .meter-fill { background: rgba(255,255,255,.35); }
 
   .swipe-hint { margin-top: 12px; text-align: center; font-size: 13px; opacity: .55; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
 
@@ -500,25 +515,41 @@
               <button class="chip" data-power="shutdown" data-label="Shut down" data-done="Shutting down" data-confirm="true">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></svg><span>Shut down</span>
               </button>
+              <button class="chip" data-power="wake" data-label="Wake screen" data-done="Screen on">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Wake screen</span>
+              </button>
+              <button class="chip" id="ram-btn" data-label="Free RAM">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M7 7v10M11 7v10M15 7v10M3 20h18"/></svg><span>Free RAM</span>
+              </button>
             </div>
           </section>
         </div>
       </div>
 
-      <nav class="dock" aria-label="Apps">
-        <button class="app" data-app="steam"><span class="mark mark-steam">S</span><span class="app-name">Steam</span><span class="app-state"></span></button>
-        <button class="app" data-app="epic"><span class="mark mark-epic">E</span><span class="app-name">Epic Games</span><span class="app-state"></span></button>
-        <button class="app" data-app="whatsapp"><span class="mark mark-whatsapp">W</span><span class="app-name">WhatsApp</span><span class="app-state"></span></button>
-        <button class="app" data-app="discord"><span class="mark mark-discord">D</span><span class="app-name">Discord</span><span class="app-state"></span></button>
-        <button class="app" data-app="chrome"><span class="mark mark-chrome">C</span><span class="app-name">Chrome</span><span class="app-state"></span></button>
+      <nav class="dock" id="dock" aria-label="Apps">
+        <p class="dock-empty" id="dock-empty">Your apps show up here once the laptop answers.</p>
       </nav>
-      <p class="swipe-hint">Swipe right for game keys</p>
+      <p class="swipe-hint">Swipe right for game keys · left for sound by app</p>
     </div>
   </main>
+
+  <!-- ================= sound by app (swipe left from the panel) ================= -->
+  <section class="page at-right no-anim" id="page-mix" aria-label="Sound by app">
+    <div class="keys-deck">
+      <header class="keys-head">
+        <h1>Sound by app</h1>
+        <div class="status" data-status role="status">Looking for the laptop…</div>
+      </header>
+      <div class="mix-list panel" id="mix-list">
+        <p class="mix-empty" id="mix-empty">Nothing is playing sound on the laptop right now. Start a game, a video or music and it shows up here.</p>
+      </div>
+    </div>
+  </section>
 
   <nav class="dots" aria-label="Pages">
     <button class="dot-btn" data-goto="keys" aria-label="Game keys"></button>
     <button class="dot-btn is-on" data-goto="panel" aria-label="Control panel"></button>
+    <button class="dot-btn" data-goto="mix" aria-label="Sound by app"></button>
   </nav>
 
   <!-- ================= pairing (first visit) ================= -->
@@ -845,8 +876,9 @@
     }
     onTap(btn, function () {
       if (needsConfirm && !btn.classList.contains('is-armed')) { showFor('Tap again', 'is-armed', CONFIRM_WINDOW_MS); return; }
-      send({ a: 'power', d: action }, function (ok) {
-        showFor(ok ? btn.getAttribute('data-done') : 'Didn’t work', ok ? 'is-done' : 'is-off', LABEL_RESET_MS);
+      send({ a: 'power', d: action }, function (ok, data) {
+        var worked = ok && !(data && data.ok === false);
+        showFor(worked ? btn.getAttribute('data-done') : 'Didn’t work', worked ? 'is-done' : 'is-off', LABEL_RESET_MS);
       });
     });
   });
@@ -889,19 +921,79 @@
     });
   }
 
-  /* ---------- apps ---------- */
+  /* ---------- apps (only the ones installed on the laptop) ---------- */
   var iconsHash = load('lp-ih');
+  var iconUrls = {};
+  var dockEl = byId('dock');
+  var dockKey = '';
+  var MARK_COLORS = {
+    steam: ['#1b2838', '#66c0f4'], epic: ['#2a2a2a', '#fff'], whatsapp: ['#25d366', '#fff'], discord: ['#5865f2', '#fff'],
+    chrome: ['#fff', '#1a73e8'], spotify: ['#191414', '#1ed760'], vscode: ['#0065a9', '#fff'], obs: ['#302e31', '#fff'], telegram: ['#2aabee', '#fff']
+  };
+
+  function setMarkIcon(mark, url) {
+    if (!url || mark.classList.contains('has-icon')) { return; }
+    var img = new Image();
+    img.alt = '';
+    img.onload = function () { mark.innerHTML = ''; mark.style.background = 'none'; mark.appendChild(img); mark.classList.add('has-icon'); };
+    img.src = url;
+  }
 
   function renderIcons(urls) {
-    each(all('[data-app]'), function (btn) {
-      var url = urls && urls[btn.getAttribute('data-app')];
-      var mark = btn.querySelector('.mark');
-      if (!url || mark.classList.contains('has-icon')) { return; }
-      var img = new Image();
-      img.alt = '';
-      img.onload = function () { mark.innerHTML = ''; mark.appendChild(img); mark.classList.add('has-icon'); };
-      img.src = url;
+    iconUrls = urls || {};
+    each(all('[data-app]'), function (btn) { setMarkIcon(btn.querySelector('.mark'), iconUrls[btn.getAttribute('data-app')]); });
+  }
+
+  function makeAppButton(app) {
+    var btn = document.createElement('button');
+    btn.className = 'app';
+    btn.setAttribute('data-app', app.n);
+    var mark = document.createElement('span');
+    var colors = MARK_COLORS[app.n] || ['#333', '#fff'];
+    mark.className = 'mark';
+    mark.style.background = colors[0];
+    mark.style.color = colors[1];
+    mark.textContent = app.label.charAt(0);
+    var name = document.createElement('span');
+    name.className = 'app-name';
+    name.textContent = app.label;
+    var stateEl = document.createElement('span');
+    stateEl.className = 'app-state';
+    btn.appendChild(mark); btn.appendChild(name); btn.appendChild(stateEl);
+    setMarkIcon(mark, iconUrls[app.n]);
+
+    var clearTimer = null;
+    function show(text, failed) {
+      clearTimeout(clearTimer);
+      stateEl.textContent = text;
+      toggleClass(btn, 'is-failed', failed);
+      clearTimer = setTimeout(function () { stateEl.textContent = ''; btn.classList.remove('is-failed'); }, LABEL_RESET_MS);
+    }
+    onTap(btn, function () {
+      show('Opening…', false);
+      send({ a: 'app', n: app.n }, function (ok, data) {
+        var worked = ok && !(data && data.ok === false);
+        show(worked ? 'Opened on laptop' : 'Couldn’t open', !worked);
+      });
     });
+    return btn;
+  }
+
+  function renderApps(apps) {
+    if (!apps) { return; }
+    var key = JSON.stringify(apps);
+    if (key === dockKey) { return; }
+    dockKey = key;
+    dockEl.innerHTML = '';
+    toggleClass(dockEl, 'is-many', apps.length > 5);
+    if (!apps.length) {
+      var p = document.createElement('p');
+      p.className = 'dock-empty';
+      p.textContent = 'None of your launcher apps are installed on this Windows yet.';
+      dockEl.appendChild(p);
+      return;
+    }
+    each(apps.slice(0, 7), function (app) { dockEl.appendChild(makeAppButton(app)); });
   }
 
   function loadIcons(hash) {
@@ -915,22 +1007,100 @@
     });
   }
 
-  each(all('[data-app]'), function (btn) {
-    var stateEl = btn.querySelector('.app-state');
-    var clearTimer = null;
-    function show(text, failed) {
-      clearTimeout(clearTimer);
-      stateEl.textContent = text;
-      toggleClass(btn, 'is-failed', failed);
-      clearTimer = setTimeout(function () { stateEl.textContent = ''; btn.classList.remove('is-failed'); }, LABEL_RESET_MS);
-    }
+  /* ---------- free RAM ---------- */
+  (function () {
+    var btn = byId('ram-btn');
+    var label = btn.querySelector('span');
+    var busy = false, resetTimer = null;
     onTap(btn, function () {
-      show('Opening…', false);
-      send({ a: 'app', n: btn.getAttribute('data-app') }, function (ok) {
-        show(ok ? 'Opened on laptop' : 'Couldn’t open', !ok);
+      if (busy) { return; }
+      busy = true;
+      clearTimeout(resetTimer);
+      btn.className = 'chip';
+      label.textContent = 'Freeing…';
+      send({ a: 'ram' }, function (ok, data) {
+        busy = false;
+        var worked = ok && !(data && data.ok === false);
+        btn.className = 'chip ' + (worked ? 'is-done' : 'is-off');
+        if (!worked) { label.textContent = 'Didn’t work'; }
+        else if (data && data.mb !== undefined) { label.textContent = data.mb >= 1024 ? 'Freed ' + (data.mb / 1024).toFixed(1) + ' GB' : 'Freed ' + data.mb + ' MB'; }
+        else { label.textContent = 'Done'; }
+        resetTimer = setTimeout(function () { btn.className = 'chip'; label.textContent = 'Free RAM'; }, 3500);
       });
     });
-  });
+  }());
+
+  /* ---------- sound by app ---------- */
+  var mixList = byId('mix-list');
+  var mixEmpty = byId('mix-empty');
+  var mixRows = {};    // app key -> { el, level, muted, changedAt }
+  var MIX_STEP = 5;
+
+  function mixRow(app) {
+    var row = mixRows[app.p];
+    if (row) { return row; }
+    var el = document.createElement('div');
+    el.className = 'mix-row';
+    el.innerHTML = '<div class="mix-name"></div>' +
+      '<button class="step" aria-label="Quieter">−</button>' +
+      '<div class="meter" aria-hidden="true"><div class="meter-track"><div class="meter-fill accent-fill"></div></div></div>' +
+      '<button class="step" aria-label="Louder">+</button>' +
+      '<button class="mix-mute">Mute</button>';
+    el.querySelector('.mix-name').textContent = app.name;
+    row = { el: el, key: app.p, level: app.level, muted: app.muted, changedAt: 0, timer: null };
+    var steps = el.querySelectorAll('.step');
+    each(steps, function (b, i) {
+      onHold(b, function () {
+        row.level = clamp(row.level + (i === 0 ? -MIX_STEP : MIX_STEP));
+        row.changedAt = Date.now();
+        renderMixRow(row);
+        clearTimeout(row.timer);
+        row.timer = setTimeout(function () { send({ a: 'appvol', p: row.key, v: row.level }); }, LIGHT_SEND_DELAY_MS);
+      }, LIGHT_REPEAT_MS);
+    });
+    var mute = el.querySelector('.mix-mute');
+    mute.addEventListener(PRESS, function (e) {
+      e.preventDefault();
+      row.muted = !row.muted;
+      row.changedAt = Date.now();
+      renderMixRow(row);
+      send({ a: 'appmute', p: row.key });
+    }, ACTIVE);
+    mixRows[app.p] = row;
+    return row;
+  }
+
+  function renderMixRow(row) {
+    row.el.querySelector('.meter-fill').style.width = row.level + '%';
+    toggleClass(row.el, 'is-muted', row.muted);
+    var mute = row.el.querySelector('.mix-mute');
+    toggleClass(mute, 'is-off', row.muted);
+    mute.textContent = row.muted ? 'Muted' : 'Mute';
+    row.el.querySelector('.mix-name').innerHTML = '';
+    var name = document.createElement('span');
+    name.textContent = row.name;
+    var small = document.createElement('small');
+    small.textContent = row.muted ? 'Muted' : row.level + '%';
+    row.el.querySelector('.mix-name').appendChild(name);
+    row.el.querySelector('.mix-name').appendChild(small);
+  }
+
+  function renderMixer(list) {
+    if (!list) { return; }
+    var seen = {};
+    each(list, function (app, i) {
+      var row = mixRow(app);
+      seen[app.p] = true;
+      row.name = app.name;
+      if (Date.now() - row.changedAt > LOCAL_CHANGE_GRACE_MS) { row.level = app.level; row.muted = app.muted; }
+      renderMixRow(row);
+      if (mixList.children[i + 1] !== row.el) { mixList.insertBefore(row.el, mixList.children[i + 1] || null); }
+    });
+    for (var key in mixRows) {
+      if (mixRows.hasOwnProperty(key) && !seen[key]) { mixList.removeChild(mixRows[key].el); delete mixRows[key]; }
+    }
+    toggleClass(mixEmpty, 'is-hidden', list.length > 0);
+  }
 
   /* ---------- game keys ---------- */
   var held = {};        // key name -> { at: last send time, latched: bool }
@@ -972,19 +1142,29 @@
     toggleClass(releaseBtn, 'is-hidden', !any);
   }
 
+  var LONG_PRESS_LOCK_MS = 700;   // keep a key down this long and it stays down after you let go
+
   each(all('[data-key]'), function (el) {
     var name = el.getAttribute('data-key');
+    var lockTimer = null;
     el.addEventListener(PRESS, function (e) {
       e.preventDefault();
-      if (latchMode) {
-        if (held[name]) { keyUp(name); } else { keyDown(name, true); }
-        return;
-      }
+      if (held[name] && held[name].latched) { keyUp(name); return; }   // a locked key: tap to let go
+      if (latchMode) { keyDown(name, true); return; }
       if (!held[name]) { keyDown(name, false); }
+      clearTimeout(lockTimer);
+      lockTimer = setTimeout(function () {
+        if (held[name] && !held[name].latched) {
+          held[name].latched = true;
+          el.classList.add('is-latched');
+          renderRelease();
+        }
+      }, LONG_PRESS_LOCK_MS);
     }, ACTIVE);
     each(RELEASES, function (type) {
       el.addEventListener(type, function (e) {
         e.preventDefault();
+        clearTimeout(lockTimer);
         if (held[name] && !held[name].latched) { keyUp(name); }
       }, ACTIVE);
     });
@@ -1001,17 +1181,22 @@
     }
   }, 150);
 
-  onTap(lockBtn, function () {
+  // header buttons act the moment they're touched, the same way the keys do
+  function onPress(btn, fire) {
+    btn.addEventListener(PRESS, function (e) { e.preventDefault(); fire(); }, ACTIVE);
+  }
+  onPress(lockBtn, function () {
     latchMode = !latchMode;
     toggleClass(lockBtn, 'is-on', latchMode);
     lockBtn.setAttribute('aria-pressed', latchMode ? 'true' : 'false');
     lockBtn.querySelector('.sub').textContent = latchMode ? 'on' : 'off';
     if (!latchMode) { releaseAll(); }
   });
-  onTap(releaseBtn, releaseAll);
+  onPress(releaseBtn, releaseAll);
 
   /* ---------- pages & swipe ---------- */
-  var pages = { keys: byId('page-keys'), panel: byId('page-panel') };
+  var pages = { keys: byId('page-keys'), panel: byId('page-panel'), mix: byId('page-mix') };
+  var ORDER = ['keys', 'panel', 'mix'];
   var current = 'panel';
 
   function place(el, where, animate) {
@@ -1023,10 +1208,10 @@
   }
 
   // fingerRight: the finger moved left-to-right, so the new page comes in from the left.
-  function go(target, fingerRight) {
+  function go(target) {
     if (target === current) { return; }
     var incoming = pages[target], outgoing = pages[current];
-    var from = fingerRight ? 'left' : 'right';
+    var from = ORDER.indexOf(target) < ORDER.indexOf(current) ? 'left' : 'right';
     place(incoming, from, false);
     incoming.offsetWidth; // apply the start position before animating
     place(incoming, 'here', true);
@@ -1037,7 +1222,7 @@
   }
 
   each(all('[data-goto]'), function (d) {
-    onTap(d, function () { var t = d.getAttribute('data-goto'); go(t, t === 'keys'); });
+    onPress(d, function () { go(d.getAttribute('data-goto')); });
   });
 
   var swipe = null;
@@ -1053,7 +1238,9 @@
     swipe = e.touches.length === 1 ? { x: e.touches[0].pageX, y: e.touches[0].pageY } : null;
   });
   document.addEventListener('touchmove', function (e) {
-    if (e.target.tagName !== 'INPUT') { e.preventDefault(); } // the page never scrolls or bounces
+    var t = e.target;
+    while (t && t !== document.body) { if (t.tagName === 'INPUT' || t.id === 'mix-list') { return; } t = t.parentNode; }
+    e.preventDefault(); // the page never scrolls or bounces (the app list on the sound page can)
   }, ACTIVE);
   document.addEventListener('touchend', function (e) {
     if (!swipe || !e.changedTouches.length) { return; }
@@ -1061,7 +1248,8 @@
     var dy = e.changedTouches[0].pageY - swipe.y;
     swipe = null;
     if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * 1.5) { return; }
-    go(current === 'panel' ? 'keys' : 'panel', dx > 0);
+    var next = ORDER[ORDER.indexOf(current) + (dx > 0 ? -1 : 1)];  // finger right shows the page on the left
+    if (next) { go(next); }
   });
 
   /* ---------- live state ---------- */
@@ -1073,6 +1261,8 @@
     renderMedia(data.media);
     renderStats(data.stats || {});
     showDirectLink(data.lan);
+    renderApps(data.apps);
+    renderMixer(data.mix);
     loadIcons(data.ih);
     loadPicture('wall', data.wh);
     if (data.lh) { loadPicture('blue', data.lh.blue); loadPicture('led', data.lh.led); }

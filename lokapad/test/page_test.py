@@ -26,7 +26,7 @@ def _pic(rgb, glow):
 fput('rooms/'+ROOM+'/lk/blue',_pic((8,14,26),(120,190,255)))
 fput('rooms/'+ROOM+'/lk/led',_pic((14,10,6),(255,226,189)))
 state={'vol':{'level':40,'muted':False},'mic':{'level':80,'muted':True},'bright':60,'media':{'title':'Blinding Lights','artist':'The Weeknd','app':'Spotify','playing':True},
- 'stats':{'cpu':23,'ram':61,'gpu_temp':64,'gpu_load':30,'battery':88,'plugged':True},'ih':'','wh':'w1','lh':{'blue':'b1','led':'l1'},'lan':'http://192.168.1.7:8765/','n':1}
+ 'stats':{'cpu':23,'ram':61,'gpu_temp':64,'gpu_load':30,'battery':88,'plugged':True},'ih':'','wh':'w1','lh':{'blue':'b1','led':'l1'},'apps':[{'n':'steam','label':'Steam'},{'n':'epic','label':'Epic Games'},{'n':'chrome','label':'Chrome'}],'mix':[{'p':'spotify','name':'Spotify','level':70,'muted':False},{'p':'cs2','name':'Counter-Strike 2','level':100,'muted':False},{'p':'system','name':'System sounds','level':40,'muted':True}],'lan':'http://192.168.1.7:8765/','n':1}
 fput('rooms/'+ROOM+'/s',state)
 errors=[]
 try:
@@ -66,19 +66,46 @@ try:
     seen=[(k,s_) for k,s_,q in cmds]
     assert seen[0]==('W',1) and ('Space',1) in seen and ('Space',0) in seen and ('W',0) in seen, seen
     assert seen.index(('W',0)) < seen.index(('Space',0)), seen
+    # long press locks a key, a tap lets it go
+    fput('rooms/'+ROOM+'/c',None)
+    d=box('[data-key=D]')
+    touch('touchStart',[{'x':d['x']+20,'y':d['y']+20,'id':3}]); time.sleep(0.9); touch('touchEnd',[{'x':d['x']+20,'y':d['y']+20,'id':3}]); time.sleep(1.3)
+    assert 'is-latched' in pg.get_attribute('[data-key=D]','class'), 'long press did not lock D'
+    pg.tap('[data-key=D]'); time.sleep(0.5)
+    dl=[(v['k'],v['s']) for k,v in sorted((fget('rooms/'+ROOM+'/c') or {}).items())]; print('long press:', dl)
+    assert dl[0]==('D',1) and dl[-1]==('D',0) and ('D',0) not in dl[:-1], dl
     # lock mode
     fput('rooms/'+ROOM+'/c',None)
-    pg.tap('#lock-btn'); pg.tap('[data-key=W]'); time.sleep(0.4)
+    pg.tap('#lock-btn'); time.sleep(0.2)
+    assert pg.inner_text('#lock-btn .sub')=='on', 'hold lock did not turn on'
+    pg.tap('[data-key=W]'); time.sleep(0.4)
     pg.screenshot(path=SHOTS+'/5-lock.png')
     pg.tap('#release-btn'); time.sleep(0.8)
+    pg.tap('#lock-btn'); time.sleep(0.2)
+    assert pg.inner_text('#lock-btn .sub')=='off', 'hold lock did not turn off'
     lock=[(v['k'],v['s']) for k,v in sorted((fget('rooms/'+ROOM+'/c') or {}).items())]; print('lock:', lock)
     assert lock[0]==('W',1) and lock[-1]==('W',0), lock
     # look switch + portrait
     touch('touchStart',[{'x':700,'y':60}]); 
     for x in range(700,400,-50): touch('touchMove',[{'x':x,'y':62}])
     touch('touchEnd',[]); time.sleep(0.6)
-    pg.tap('[data-look=led]'); time.sleep(0.4)
+    pg.tap('[data-look=led]'); time.sleep(0.6)
+    assert 'look-led' in pg.get_attribute('body','class')
+    assert ('look','led') in [(v['a'],v.get('v')) for v in (fget('rooms/'+ROOM+'/c') or {}).values()], 'look not sent to the laptop'
+    assert len(pg.query_selector_all('#dock .app'))==3, 'dock should list the 3 installed apps'
     pg.screenshot(path=SHOTS+'/6-led.png')
+    # swipe left to the sound-by-app page
+    touch('touchStart',[{'x':600,'y':520}])
+    for x in range(600,300,-50): touch('touchMove',[{'x':x,'y':522}])
+    touch('touchEnd',[]); time.sleep(0.7)
+    assert len(pg.query_selector_all('.mix-row'))==3, 'mixer rows'
+    fput('rooms/'+ROOM+'/c',None)
+    pg.tap('.mix-row:first-of-type .mix-mute') if False else pg.locator('.mix-row').first.locator('.mix-mute').tap()
+    pg.locator('.mix-row').nth(1).locator('.step').first.tap(); time.sleep(0.8)
+    mix=[(v['a'],v.get('p'),v.get('v')) for k,v in sorted((fget('rooms/'+ROOM+'/c') or {}).items())]; print('mix:', mix)
+    assert ('appmute','spotify',None) in mix and ('appvol','cs2',95) in mix, mix
+    pg.screenshot(path=SHOTS+'/6b-mixer.png')
+    pg.click('[data-goto=panel]'); time.sleep(0.6)
     pg.set_viewport_size({'width':768,'height':1024}); time.sleep(0.5)
     pg.screenshot(path=SHOTS+'/7-portrait.png')
     touch('touchStart',[{'x':300,'y':990}]); 
