@@ -2,10 +2,12 @@ name: lokapad
 on:
   push:
     paths: [lokapad/**, .github/workflows/lokapad.yml]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   agent-on-windows:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -16,6 +18,7 @@ jobs:
         shell: powershell
         run: lokapad\test\windows_test.ps1
   ipad-page:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,3 +31,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ipad-shots, path: shots }
+  live-install:
+    # the real one-line install from GitHub Pages, on a clean Windows; run by hand after a deploy
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: one-line install from the site
+        shell: powershell
+        run: |
+          Start-Process python -ArgumentList @('lokapad\test\mock_firebase.py', '9100') -WindowStyle Hidden
+          $dir = Join-Path $env:LOCALAPPDATA 'LokaPad'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          @{ db = '127.0.0.1:9100'; room = ('ci' + ('z' * 30)) } | ConvertTo-Json | Set-Content (Join-Path $dir 'config.json')
+          $env:LOKAPAD_CI = '1'
+          irm https://malikelbialy.github.io/loka-remote/lokapad/install.ps1 | iex
+          Get-ChildItem -Recurse $dir | Select-Object FullName, Length | Format-Table -AutoSize
+          Get-Item ([Environment]::GetFolderPath('Startup') + '\LokaPad.lnk')
+          Get-Item ([Environment]::GetFolderPath('Desktop') + '\Pair LokaPad.lnk')
+          $env:LOKAPAD_TEST = '1'
+          Start-Process conhost.exe -ArgumentList ('--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $dir 'LokaPad.ps1') + '"')
+          $ok = $false
+          foreach ($i in 1..60) { Start-Sleep 1; try { $s = Invoke-WebRequest -UseBasicParsing ('http://127.0.0.1:9100/rooms/ci' + ('z' * 30) + '/s.json'); if ($s.Content -like '*"n"*') { $ok = $true; break } } catch { } }
+          Get-Content (Join-Path $dir 'lokapad.log')
+          if (-not $ok) { throw 'agent started from the Startup command did not come up' }
+          (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/).StatusCode
